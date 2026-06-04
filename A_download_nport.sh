@@ -35,7 +35,7 @@ download_and_unzip() {
   mkdir -p "$unzip_dir"
 
   echo "Downloading $zip_name ..."
-  curl -fL \
+  curl -fL --retry 3 --retry-delay 5 --retry-max-time 600 \
     -A "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36 ($EMAIL)" \
     -H "From: $EMAIL" \
     "$BASE_URL/$zip_name" \
