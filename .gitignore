@@ -9,6 +9,7 @@ __pycache__/
 # Pipeline outputs (regenerable from raw SEC data)
 raw/
 output/
+/output_polars/
 
 # Stata
 *.log
