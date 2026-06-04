@@ -15,6 +15,12 @@ The pipeline uses a mix of Bash, Python, and Stata. The directory contains the f
 - F_masterfile_quarters.do -- Stata script that builds standardized and cleaned masterfile
 - NPORT_Master.do -- Stata controller
 
+## Performance
+
+The Polars rewrite processes the two-quarter parity test (`2024q4`, `2025q1`) in 211.1 seconds of pipeline wall-clock time, compared with about 84 minutes for the original pandas + Stata critical path, or about 24x faster on the benchmark machine.
+
+See [benchmark/results.md](benchmark/results.md) for the step-level timing table and hardware details.
+
 ## II. ONE-TIME SETUP
 
 You must set your paths so outputs are created in the right place.

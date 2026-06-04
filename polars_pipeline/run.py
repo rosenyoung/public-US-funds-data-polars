@@ -1,4 +1,5 @@
 import argparse
+import time
 
 import polars as pl
 
@@ -89,26 +90,64 @@ def _normalize_quarters(quarters: str | list[str] | None) -> list[str]:
     return quarters
 
 
-def run(quarters: str | list[str] | None = None) -> None:
+def _run_timed(timings: list[tuple[str, str | None, float]], name: str, quarter: str | None, func) -> None:
+    started = time.perf_counter()
+    func()
+    timings.append((name, quarter, time.perf_counter() - started))
+
+
+def _print_timings(timings: list[tuple[str, str | None, float]]) -> None:
+    print("=== TIMING ===")
+    for name, quarter, elapsed in timings:
+        if quarter is None:
+            print(f"{name}: {elapsed:.1f}s")
+        else:
+            print(f"{name:<14} {quarter}: {elapsed:.1f}s")
+    print(f"TOTAL: {sum(elapsed for _, _, elapsed in timings):.1f}s")
+
+
+def run(quarters: str | list[str] | None = None, timing: bool = False) -> None:
     quarters = _normalize_quarters(quarters)
+    timings: list[tuple[str, str | None, float]] = []
 
     for quarter in quarters:
-        load_tsvs.run(quarter)
+        if timing:
+            _run_timed(timings, "load_tsvs", quarter, lambda q=quarter: load_tsvs.run(q))
+        else:
+            load_tsvs.run(quarter)
         verify_step_1(quarter)
 
-        clean_quarter.run(quarter)
+        if timing:
+            _run_timed(
+                timings,
+                "clean_quarter",
+                quarter,
+                lambda q=quarter: clean_quarter.run(q),
+            )
+        else:
+            clean_quarter.run(quarter)
         verify_step_2(quarter)
 
-    unique_holdings.run()
+    if timing:
+        _run_timed(timings, "unique_holdings", None, unique_holdings.run)
+    else:
+        unique_holdings.run()
     verify_step_3()
 
     for quarter in quarters:
-        masterfile.run(quarter)
+        if timing:
+            _run_timed(timings, "masterfile", quarter, lambda q=quarter: masterfile.run(q))
+        else:
+            masterfile.run(quarter)
         verify_step_4(quarter)
+
+    if timing:
+        _print_timings(timings)
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--quarter", action="append", dest="quarters")
+    parser.add_argument("--timing", action="store_true")
     args = parser.parse_args()
-    run(args.quarters)
+    run(args.quarters, timing=args.timing)
