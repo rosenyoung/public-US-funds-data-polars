@@ -37,6 +37,17 @@ def read_dta_polars(path: Path | str) -> pl.DataFrame:
     return pl.from_pandas(df)
 
 
+def write_dta_polars(df: pl.DataFrame, path: Path | str) -> None:
+    import pandas as pd
+    import pyreadstat
+
+    pdf = pd.DataFrame({col: df[col].to_numpy() for col in df.columns})
+    for col in pdf.columns:
+        if str(pdf[col].dtype) == "str":
+            pdf[col] = pdf[col].astype(object)
+    pyreadstat.write_dta(pdf, str(path), version=15)
+
+
 def report_unique(df: pl.DataFrame | pl.LazyFrame, keys: list[str], name: str) -> None:
     metrics = df.select(
         pl.len().alias("rows"),
