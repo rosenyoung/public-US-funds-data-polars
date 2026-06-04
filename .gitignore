@@ -1,0 +1,21 @@
+# Python
+.venv/
+__pycache__/
+*.pyc
+
+# uv
+.python-version
+
+# Pipeline outputs (regenerable from raw SEC data)
+raw/
+output/
+
+# Stata
+*.log
+*.smcl
+
+# Editors / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
