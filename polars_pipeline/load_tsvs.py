@@ -2,7 +2,13 @@ import argparse
 
 import polars as pl
 
-from polars_pipeline._utils import NA_VALUES, c, previous_quarter, report_unique
+from polars_pipeline._utils import (
+    NA_VALUES,
+    NA_VALUES_PANDAS_DEFAULT,
+    c,
+    previous_quarter,
+    report_unique,
+)
 from polars_pipeline.paths import PROCESSED_DIR, RAW_DIR
 
 
@@ -26,7 +32,7 @@ def run(quarter: str = "2025q1") -> pl.DataFrame:
         pl.scan_csv(
             data_dir / "SUBMISSION.tsv",
             separator="\t",
-            null_values=NA_VALUES,
+            null_values=NA_VALUES_PANDAS_DEFAULT,
             infer_schema_length=0,
         )
         .select(
@@ -50,7 +56,7 @@ def run(quarter: str = "2025q1") -> pl.DataFrame:
         pl.scan_csv(
             data_dir / "IDENTIFIERS.tsv",
             separator="\t",
-            null_values=NA_VALUES,
+            null_values=NA_VALUES_PANDAS_DEFAULT,
             infer_schema_length=0,
         )
         .with_row_index("_row_nr")
@@ -120,7 +126,7 @@ def run(quarter: str = "2025q1") -> pl.DataFrame:
         pl.scan_csv(
             data_dir / "FUND_REPORTED_INFO.tsv",
             separator="\t",
-            null_values=NA_VALUES,
+            null_values=NA_VALUES_PANDAS_DEFAULT,
             infer_schema_length=0,
         )
         .select(
@@ -142,7 +148,7 @@ def run(quarter: str = "2025q1") -> pl.DataFrame:
         pl.scan_csv(
             data_dir / "REGISTRANT.tsv",
             separator="\t",
-            null_values=NA_VALUES,
+            null_values=NA_VALUES_PANDAS_DEFAULT,
             infer_schema_length=0,
         )
         .select("ACCESSION_NUMBER", "CIK", "REGISTRANT_NAME", "FILE_NUM", "LEI")

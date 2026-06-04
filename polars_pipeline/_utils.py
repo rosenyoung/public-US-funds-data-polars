@@ -26,6 +26,12 @@ NA_VALUES = [
     "XXX",
 ]
 
+NA_VALUES_PANDAS_DEFAULT = [
+    *NA_VALUES,
+    "NA",
+    "None",
+]
+
 
 def read_dta_polars(path: Path | str) -> pl.DataFrame:
     import pyreadstat
