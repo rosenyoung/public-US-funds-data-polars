@@ -113,7 +113,9 @@ Sources to read:
 
 Critical behaviors to preserve:
 
-1. **TSV options**: `separator="\t"`, treat `NA_VALUES` as null, **everything as `pl.Utf8`** (the original uses `dtype=str`).
+1. **TSV options**: `separator="\t"`, **everything as `pl.Utf8`** (the original uses `dtype=str`). NA handling is **two-mode** — mirror the original's inconsistency:
+   - `FUND_REPORTED_HOLDING.tsv` → use `NA_VALUES` (the narrow 18-token list). The original sets `keep_default_na=False` here ([B:23](../public-US-funds-data/B_processing_functions_nport.py:23)).
+   - `SUBMISSION.tsv`, `IDENTIFIERS.tsv`, `FUND_REPORTED_INFO.tsv`, `REGISTRANT.tsv` → use `NA_VALUES_PANDAS_DEFAULT` (= pandas' default NA set ∪ `["N/A", "n/a", "", "XXX"]`; adds `"NA"` and `"None"` on top of the narrow list). The original omits `keep_default_na=False` on these, so pandas' defaults apply. **Critical for parity**: literal `"NA"` is a null in these 4 TSVs but a real string in holdings.
 2. **`load_identifiers` priority rule** (`B_processing_functions_nport.py:99-139`): for `OTHER_IDENTIFIER`, prefer CUSIP > ISIN > SEDOL > first available within each `HOLDING_ID` group. For `IDENTIFIER_ISIN`, take the unique non-null (raise if multiple distinct values). For `IDENTIFIER_TICKER`, first non-null.
 3. **Country fix** (`B:169`): replace `INVESTMENT_COUNTRY == "XX"` with null after the holdings/submission merge.
 4. **Date parsing**: `REPORT_DATE`, `FILING_DATE`, `REPORT_ENDING_PERIOD` are formatted `"%d-%b-%Y"` in the TSVs.
