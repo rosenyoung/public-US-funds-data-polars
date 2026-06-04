@@ -32,8 +32,10 @@ def run(quarter: str = "2025q1") -> pl.DataFrame:
     for qref in ref_quarters:
         cleaned_path = CLEANED_DIR / f"{qref}.parquet"
         if not cleaned_path.exists():
-            print(f"Warning: File {qref}.parquet not found, skipping...")
-            continue
+            raise FileNotFoundError(
+                f"Missing cleaned file for quarter_reference {qref}: {cleaned_path}. "
+                "Run the pipeline for that quarter first."
+            )
 
         print(f"Merging with quarter_reference: {qref}")
         cleaned = pl.read_parquet(cleaned_path)
