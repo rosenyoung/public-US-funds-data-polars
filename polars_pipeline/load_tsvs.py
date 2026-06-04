@@ -12,6 +12,55 @@ from polars_pipeline._utils import (
 from polars_pipeline.paths import PROCESSED_DIR, RAW_DIR
 
 
+WARN_REJECTION_RATE = 0.05
+ABORT_REJECTION_RATE = 0.50
+
+
+def _check_validation_rejection_rates(df: pl.LazyFrame) -> None:
+    rules = [
+        (
+            "IDENTIFIER_ISIN",
+            c("IDENTIFIER_ISIN").str.to_uppercase().str.contains(r"^[A-Z0-9]{12}$"),
+        ),
+        ("ISSUER_CUSIP", c("ISSUER_CUSIP").str.contains(r"^[A-Za-z0-9]{9}$")),
+        ("LEI", c("LEI").str.to_uppercase().str.contains(r"^[A-Z0-9]{20}$")),
+        (
+            "INVESTMENT_COUNTRY",
+            c("INVESTMENT_COUNTRY").str.to_uppercase().str.contains(r"^[A-Z]{2}$"),
+        ),
+        (
+            "CURRENCY_CODE",
+            c("CURRENCY_CODE").str.to_uppercase().str.contains(r"^[A-Z]{3}$"),
+        ),
+    ]
+    metrics = []
+    for column, is_valid in rules:
+        has_value = c(column).is_not_null()
+        rejected = has_value & ~is_valid.fill_null(False)
+        metrics.extend(
+            [
+                has_value.sum().alias(f"{column}__total"),
+                rejected.sum().alias(f"{column}__rejected"),
+            ]
+        )
+
+    summary = df.select(metrics).collect().row(0, named=True)
+    for column, _ in rules:
+        total = summary[f"{column}__total"]
+        rejected = summary[f"{column}__rejected"]
+        rate = rejected / total if total else 0.0
+        if rate > WARN_REJECTION_RATE:
+            print(
+                f"WARN: {column} validation rejected {rejected:,}/{total:,} "
+                f"values ({rate:.1%})"
+            )
+        if rate > ABORT_REJECTION_RATE:
+            raise ValueError(
+                f"{column} validation rejection rate {rate:.1%} exceeds "
+                f"{ABORT_REJECTION_RATE:.0%}"
+            )
+
+
 def run(quarter: str = "2025q1") -> pl.DataFrame:
     data_dir = RAW_DIR / quarter
     actual_quarter = previous_quarter(quarter)
@@ -158,6 +207,8 @@ def run(quarter: str = "2025q1") -> pl.DataFrame:
     merge_rows = df.select(pl.len()).collect().item()
     assert merge_rows == holdings_rows, ("registrant merge row count", merge_rows, holdings_rows)
     report_unique(df, ["ACCESSION_NUMBER", "HOLDING_ID"], "after registrant merge")
+
+    _check_validation_rejection_rates(df)
 
     df = df.with_columns(
         pl.lit(actual_quarter).alias("QUARTER"),
