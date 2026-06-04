@@ -7,6 +7,10 @@ from polars_pipeline._utils import c, previous_quarter, read_dta_polars
 from polars_pipeline.paths import CLEANED_DIR, EXTRA_DIR, MASTERFILE_DIR, PROCESSED_DIR, STATA_OUT_DIR
 
 
+# CLI: pass --quarter more than once for multi-quarter runs, e.g.
+# uv run python -m polars_pipeline.run --quarter 2024q4 --quarter 2025q1
+
+
 def _key_unique(df: pl.DataFrame) -> bool:
     return df.select(pl.struct("accession_number", "holding_id").n_unique()).item() == df.height
 
@@ -77,22 +81,34 @@ def verify_step_4(quarter: str) -> None:
     assert not col_delta
 
 
-def run(quarter: str = "2025q1") -> None:
-    load_tsvs.run(quarter)
-    verify_step_1(quarter)
+def _normalize_quarters(quarters: str | list[str] | None) -> list[str]:
+    if quarters is None:
+        return ["2025q1"]
+    if isinstance(quarters, str):
+        return [quarters]
+    return quarters
 
-    clean_quarter.run(quarter)
-    verify_step_2(quarter)
+
+def run(quarters: str | list[str] | None = None) -> None:
+    quarters = _normalize_quarters(quarters)
+
+    for quarter in quarters:
+        load_tsvs.run(quarter)
+        verify_step_1(quarter)
+
+        clean_quarter.run(quarter)
+        verify_step_2(quarter)
 
     unique_holdings.run()
     verify_step_3()
 
-    masterfile.run(quarter)
-    verify_step_4(quarter)
+    for quarter in quarters:
+        masterfile.run(quarter)
+        verify_step_4(quarter)
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("--quarter", default="2025q1")
+    parser.add_argument("--quarter", action="append", dest="quarters")
     args = parser.parse_args()
-    run(args.quarter)
+    run(args.quarters)
