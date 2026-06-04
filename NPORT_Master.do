@@ -27,16 +27,16 @@ global masterfile_data "$output_data/masterfile"
 global logs_dir "$output_data/logs"
 
 * Python environment
-global python_path "python3"
+global python_path "$base_path/.venv/Scripts/python.exe"
 
 * Email for SEC downloads
-global sec_email "youremail@institution.edu"
+global sec_email "rosenyoung555@gmail.com"
 
 * ---------------------------------------------------------------------------------------------------
 * Quarter range
 * ---------------------------------------------------------------------------------------------------
-local startq = "2019q4"
-local endq   = "2020q1"
+local startq = "2025q1"
+local endq   = "2025q1"
 
 * Expand start/end into a space-separated list
 local y  = real(substr("`startq'",1,4))

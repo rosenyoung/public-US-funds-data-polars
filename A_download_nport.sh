@@ -41,7 +41,9 @@ download_and_unzip() {
     "$BASE_URL/$zip_name" \
     -o "$zip_path"
 
-  if [[ $? -ne 0 || $(stat -f%z "$zip_path") -lt 10000 ]]; then
+  curl_status=$?
+  size=$(stat -c%s "$zip_path" 2>/dev/null || stat -f%z "$zip_path" 2>/dev/null)
+  if [[ $curl_status -ne 0 || -z "$size" || $size -lt 10000 ]]; then
     echo "Failed to download or too small: $quarter"
     rm -f "$zip_path"
     rm -rf "$unzip_dir"
