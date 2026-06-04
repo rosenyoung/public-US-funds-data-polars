@@ -20,6 +20,16 @@ def _validate_quarter(quarter: str) -> None:
         )
 
 
+def _quarter_key(quarter: str) -> int:
+    return int(quarter[:4]) * 4 + int(quarter[5])
+
+
+def _validate_quarter_order(quarters: list[str]) -> None:
+    ordered = sorted(quarters, key=_quarter_key)
+    if quarters != ordered:
+        raise ValueError(f"Quarters must be in chronological order, got {quarters}")
+
+
 def _bash_executable() -> str:
     configured = os.environ.get("NPORT_BASH")
     if configured:
@@ -49,7 +59,7 @@ def _download_quarter(quarter: str, email: str) -> None:
         email,
         quarter,
     ]
-    print(f"Downloading {quarter} into {RAW_DIR} ...")
+    print(f"Downloading {quarter} into {RAW_DIR} ...", flush=True)
     completed = subprocess.run(cmd)
     if completed.returncode != 0:
         raise RuntimeError(
@@ -72,6 +82,7 @@ def main() -> int:
     try:
         for quarter in args.quarters:
             _validate_quarter(quarter)
+        _validate_quarter_order(args.quarters)
         for quarter in args.quarters:
             _download_quarter(quarter, args.email)
         polars_run.run(
