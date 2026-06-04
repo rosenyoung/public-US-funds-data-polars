@@ -1,4 +1,5 @@
 import argparse
+import time
 
 import polars as pl
 
@@ -15,70 +16,87 @@ def _key_unique(df: pl.DataFrame) -> bool:
     return df.select(pl.struct("accession_number", "holding_id").n_unique()).item() == df.height
 
 
-def verify_step_1(quarter: str) -> None:
-    stata = read_dta_polars(STATA_OUT_DIR / f"processed/{quarter}.dta")
+def verify_step_1(quarter: str, verify: bool = True) -> None:
     polars_df = pl.read_parquet(PROCESSED_DIR / f"{quarter}.parquet")
-    row_delta = polars_df.height - stata.height
     key_unique = _key_unique(polars_df)
-    col_delta = set(polars_df.columns).symmetric_difference(stata.columns)
     print("=== STEP 1 VERIFY ===")
-    print(f"rows: {polars_df.height}          (stata: {stata.height}, delta: {row_delta})")
-    print(f"key: (accession_number, holding_id) unique: {key_unique}")
-    print(f"column symmetric diff: {sorted(col_delta)}")
+    if verify:
+        stata = read_dta_polars(STATA_OUT_DIR / f"processed/{quarter}.dta")
+        row_delta = polars_df.height - stata.height
+        col_delta = set(polars_df.columns).symmetric_difference(stata.columns)
+        print(f"rows: {polars_df.height}          (stata: {stata.height}, delta: {row_delta})")
+        print(f"key: (accession_number, holding_id) unique: {key_unique}")
+        print(f"column symmetric diff: {sorted(col_delta)}")
+        assert polars_df.height == stata.height
+        assert set(polars_df.columns) == set(stata.columns)
+    else:
+        print(f"rows: {polars_df.height}          (stata: skipped)")
+        print(f"key: (accession_number, holding_id) unique: {key_unique}")
     print("=====================")
-    assert polars_df.height == stata.height
-    assert set(polars_df.columns) == set(stata.columns)
     assert key_unique
 
 
-def verify_step_2(quarter: str) -> None:
+def verify_step_2(quarter: str, verify: bool = True) -> None:
     prev_quarter = previous_quarter(quarter)
-    stata_clean = read_dta_polars(STATA_OUT_DIR / f"cleaned/{prev_quarter}.dta")
     polars_clean = pl.read_parquet(CLEANED_DIR / f"{prev_quarter}.parquet")
-    row_delta = polars_clean.height - stata_clean.height
     key_unique = _key_unique(polars_clean)
-    col_delta = set(polars_clean.columns).symmetric_difference(stata_clean.columns)
     qvals = polars_clean.select(c("quarter_report").unique().sort()).to_series().to_list()
     print("=== STEP 2 VERIFY ===")
-    print(f"rows: {polars_clean.height}          (stata: {stata_clean.height}, delta: {row_delta})")
-    print(f"key: (accession_number, holding_id) unique: {key_unique}")
-    print(f"column symmetric diff: {sorted(col_delta)}")
-    print(f"quarter_report distinct: {qvals}")
+    if verify:
+        stata_clean = read_dta_polars(STATA_OUT_DIR / f"cleaned/{prev_quarter}.dta")
+        row_delta = polars_clean.height - stata_clean.height
+        col_delta = set(polars_clean.columns).symmetric_difference(stata_clean.columns)
+        print(f"rows: {polars_clean.height}          (stata: {stata_clean.height}, delta: {row_delta})")
+        print(f"key: (accession_number, holding_id) unique: {key_unique}")
+        print(f"column symmetric diff: {sorted(col_delta)}")
+        print(f"quarter_report distinct: {qvals}")
+        assert polars_clean.height == stata_clean.height
+        assert set(polars_clean.columns) == set(stata_clean.columns)
+    else:
+        print(f"rows: {polars_clean.height}          (stata: skipped)")
+        print(f"key: (accession_number, holding_id) unique: {key_unique}")
+        print(f"quarter_report distinct: {qvals}")
     print("=====================")
-    assert polars_clean.height == stata_clean.height
-    assert set(polars_clean.columns) == set(stata_clean.columns)
 
 
-def verify_step_3() -> None:
-    stata_uniq = read_dta_polars(
-        STATA_OUT_DIR / "extra/nport_unique_portfolio_holdings.dta"
-    )
+def verify_step_3(verify: bool = True) -> None:
     polars_uniq = pl.read_parquet(EXTRA_DIR / "nport_unique_portfolio_holdings.parquet")
-    row_delta = polars_uniq.height - stata_uniq.height
     key_unique = _key_unique(polars_uniq)
-    col_delta = set(polars_uniq.columns).symmetric_difference(stata_uniq.columns)
     print("=== STEP 3 VERIFY ===")
-    print(f"rows: {polars_uniq.height}          (stata: {stata_uniq.height}, delta: {row_delta})")
-    print(f"key: (accession_number, holding_id) unique: {key_unique}")
-    print(f"column symmetric diff: {sorted(col_delta)}")
+    if verify:
+        stata_uniq = read_dta_polars(
+            STATA_OUT_DIR / "extra/nport_unique_portfolio_holdings.dta"
+        )
+        row_delta = polars_uniq.height - stata_uniq.height
+        col_delta = set(polars_uniq.columns).symmetric_difference(stata_uniq.columns)
+        print(f"rows: {polars_uniq.height}          (stata: {stata_uniq.height}, delta: {row_delta})")
+        print(f"key: (accession_number, holding_id) unique: {key_unique}")
+        print(f"column symmetric diff: {sorted(col_delta)}")
+        assert polars_uniq.height == stata_uniq.height
+    else:
+        print(f"rows: {polars_uniq.height}          (stata: skipped)")
+        print(f"key: (accession_number, holding_id) unique: {key_unique}")
     print("=====================")
-    assert polars_uniq.height == stata_uniq.height
 
 
-def verify_step_4(quarter: str) -> None:
-    stata_master = read_dta_polars(STATA_OUT_DIR / f"masterfile/{quarter}.dta")
+def verify_step_4(quarter: str, verify: bool = True) -> None:
     polars_master = pl.read_parquet(MASTERFILE_DIR / f"{quarter}.parquet")
-    row_delta = polars_master.height - stata_master.height
     key_unique = _key_unique(polars_master)
-    col_delta = set(polars_master.columns).symmetric_difference(stata_master.columns)
     print("=== STEP 4 VERIFY ===")
-    print(f"rows: {polars_master.height}          (stata: {stata_master.height}, delta: {row_delta})")
-    print(f"key: (accession_number, holding_id) unique: {key_unique}")
-    print(f"column symmetric diff: {sorted(col_delta)}")
+    if verify:
+        stata_master = read_dta_polars(STATA_OUT_DIR / f"masterfile/{quarter}.dta")
+        row_delta = polars_master.height - stata_master.height
+        col_delta = set(polars_master.columns).symmetric_difference(stata_master.columns)
+        print(f"rows: {polars_master.height}          (stata: {stata_master.height}, delta: {row_delta})")
+        print(f"key: (accession_number, holding_id) unique: {key_unique}")
+        print(f"column symmetric diff: {sorted(col_delta)}")
+        assert polars_master.height == stata_master.height
+        assert not col_delta
+    else:
+        print(f"rows: {polars_master.height}          (stata: skipped)")
+        print(f"key: (accession_number, holding_id) unique: {key_unique}")
     print("=====================")
-    assert polars_master.height == stata_master.height
     assert key_unique
-    assert not col_delta
 
 
 def _normalize_quarters(quarters: str | list[str] | None) -> list[str]:
@@ -89,26 +107,69 @@ def _normalize_quarters(quarters: str | list[str] | None) -> list[str]:
     return quarters
 
 
-def run(quarters: str | list[str] | None = None) -> None:
+def _run_timed(timings: list[tuple[str, str | None, float]], name: str, quarter: str | None, func) -> None:
+    started = time.perf_counter()
+    func()
+    timings.append((name, quarter, time.perf_counter() - started))
+
+
+def _print_timings(timings: list[tuple[str, str | None, float]]) -> None:
+    print("=== TIMING ===")
+    for name, quarter, elapsed in timings:
+        if quarter is None:
+            print(f"{name}: {elapsed:.1f}s")
+        else:
+            print(f"{name:<14} {quarter}: {elapsed:.1f}s")
+    print(f"TOTAL: {sum(elapsed for _, _, elapsed in timings):.1f}s")
+
+
+def run(
+    quarters: str | list[str] | None = None,
+    timing: bool = False,
+    verify: bool = True,
+) -> None:
     quarters = _normalize_quarters(quarters)
+    timings: list[tuple[str, str | None, float]] = []
 
     for quarter in quarters:
-        load_tsvs.run(quarter)
-        verify_step_1(quarter)
+        if timing:
+            _run_timed(timings, "load_tsvs", quarter, lambda q=quarter: load_tsvs.run(q))
+        else:
+            load_tsvs.run(quarter)
+        verify_step_1(quarter, verify=verify)
 
-        clean_quarter.run(quarter)
-        verify_step_2(quarter)
+        if timing:
+            _run_timed(
+                timings,
+                "clean_quarter",
+                quarter,
+                lambda q=quarter: clean_quarter.run(q),
+            )
+        else:
+            clean_quarter.run(quarter)
+        verify_step_2(quarter, verify=verify)
 
-    unique_holdings.run()
-    verify_step_3()
+    if timing:
+        _run_timed(timings, "unique_holdings", None, unique_holdings.run)
+    else:
+        unique_holdings.run()
+    verify_step_3(verify=verify)
 
     for quarter in quarters:
-        masterfile.run(quarter)
-        verify_step_4(quarter)
+        if timing:
+            _run_timed(timings, "masterfile", quarter, lambda q=quarter: masterfile.run(q))
+        else:
+            masterfile.run(quarter)
+        verify_step_4(quarter, verify=verify)
+
+    if timing:
+        _print_timings(timings)
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--quarter", action="append", dest="quarters")
+    parser.add_argument("--timing", action="store_true")
+    parser.add_argument("--no-verify", action="store_true")
     args = parser.parse_args()
-    run(args.quarters)
+    run(args.quarters, timing=args.timing, verify=not args.no_verify)

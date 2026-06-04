@@ -1,16 +1,21 @@
 import os
 from pathlib import Path
 
+"""Centralized path configuration.
 
-# Original repo (sibling of this worktree) holds raw inputs and Stata outputs.
-SIBLING = Path(r"E:/GitHub/public-US-funds-data")
+Each path can be overridden with an environment variable. Defaults are rooted at
+the repository checkout so fresh runs keep raw data, legacy Stata outputs, and
+Polars outputs in predictable local directories.
+"""
 
-RAW_DIR = Path(os.environ.get("NPORT_RAW_DIR", SIBLING / "raw"))
-STATA_OUT_DIR = Path(os.environ.get("NPORT_STATA_OUT_DIR", SIBLING / "output"))
+REPO_ROOT = Path(__file__).resolve().parent.parent
+
+RAW_DIR = Path(os.environ.get("NPORT_RAW_DIR", REPO_ROOT / "raw"))
+STATA_OUT_DIR = Path(os.environ.get("NPORT_STATA_OUT_DIR", REPO_ROOT / "output"))
 POLARS_OUT_DIR = Path(
     os.environ.get(
         "NPORT_POLARS_OUT_DIR",
-        Path(__file__).resolve().parent.parent / "output_polars",
+        REPO_ROOT / "output_polars",
     )
 )
 
