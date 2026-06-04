@@ -12,8 +12,16 @@ set more off
 * Core globals: paths and email (to perform SEC download)
 * ---------------------------------------------------------------------------------------------------
 
-* Set base bath where code and data reside
-global base_path = "`c(pwd)'"
+* Set base path where code and data reside. This legacy controller may be
+* invoked from the repo root or from the legacy/ folder.
+global run_path = "`c(pwd)'"
+global base_path = "$run_path"
+global legacy_path = "$run_path/legacy"
+capture confirm file "$legacy_path/NPORT_Master.do"
+if _rc != 0 {
+    global legacy_path = "$run_path"
+    global base_path = subinstr("$run_path", "/legacy", "", .)
+}
 
 * Other core paths
 global raw_data "$base_path/raw"
@@ -31,6 +39,14 @@ global python_path "$base_path/.venv/Scripts/python.exe"
 
 * Email for SEC downloads
 global sec_email "rosenyoung555@gmail.com"
+
+* Bash executable for the downloader. Prefer Git Bash on Windows because the
+* Windows WSL bash shim can exist even when no Linux distribution is usable.
+global bash_path "bash"
+capture confirm file "C:/Program Files/Git/bin/bash.exe"
+if _rc == 0 {
+    global bash_path "C:/Program Files/Git/bin/bash.exe"
+}
 
 * ---------------------------------------------------------------------------------------------------
 * Quarter range
@@ -83,13 +99,13 @@ cap ssc install gtools
 
 * A. Download N-PORT source zips
 display as text "A) Downloading N-PORT data for: $quarters_all"
-! bash "$base_path/A_download_nport.sh" "$raw_data" "$sec_email" "$quarters_all" > "$logs_dir/download_nport.log" 2>&1
+! "$bash_path" "$base_path/A_download_nport.sh" "$raw_data" "$sec_email" "$quarters_all" > "$logs_dir/download_nport.log" 2>&1
 
 * B. Build processed quarterly data
 display as text "B) Building processed quarterly data (Python)"
 foreach quarter of global quarters_all {
     display as text "   Building `quarter' ..."
-    ! $python_path "$base_path/C_nport_build.py" "`quarter'" "$base_path" "$raw_data" "$processed_data" > "$logs_dir/build_`quarter'.log" 2>&1
+    ! $python_path "$legacy_path/C_nport_build.py" "`quarter'" "$legacy_path" "$raw_data" "$processed_data" > "$logs_dir/build_`quarter'.log" 2>&1
     capture confirm file "$processed_data/`quarter'.dta"
     if _rc != 0 {
         display as error "ERROR: Build output missing for `quarter'. See: $logs_dir/build_`quarter'.log"
@@ -101,12 +117,12 @@ foreach quarter of global quarters_all {
 display as text "C) Cleaning quarterly files"
 foreach quarter of global quarters_all {
     display as text "   Cleaning `quarter' ..."
-    do "$base_path/D_clean_quarters.do" "`quarter'" "$processed_data" "$cleaned_data"
+    do "$legacy_path/D_clean_quarters.do" "`quarter'" "$processed_data" "$cleaned_data"
 }
 
 * D/E. Create unique portfolio holdings once
 display as text "D) Creating unique portfolio holdings"
-do "$base_path/E_unique_portfolio_holdings.do" "$cleaned_data" "$extra_data"
+do "$legacy_path/E_unique_portfolio_holdings.do" "$cleaned_data" "$extra_data"
 capture confirm file "$extra_data/nport_unique_portfolio_holdings.dta"
 if _rc != 0 {
     display as error "ERROR: Unique portfolio holdings file missing. Expected at $extra_data/nport_unique_portfolio_holdings.dta"
@@ -117,7 +133,7 @@ if _rc != 0 {
 display as text "E) Building masterfiles per quarter"
 foreach quarter of global quarters_all {
     display as text "   Masterfile `quarter' ..."
-    do "$base_path/F_masterfile_quarters.do" "`quarter'" "$cleaned_data" "$extra_data" "$masterfile_data"
+    do "$legacy_path/F_masterfile_quarters.do" "`quarter'" "$cleaned_data" "$extra_data" "$masterfile_data"
     capture confirm file "$masterfile_data/`quarter'.dta"
     if _rc != 0 {
         display as error "ERROR: Masterfile missing for `quarter'."
