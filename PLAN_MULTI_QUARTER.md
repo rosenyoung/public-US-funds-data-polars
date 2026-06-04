@@ -18,18 +18,32 @@ For the chosen pair **`2024q4 + 2025q1`**:
 
 ## 2. Stata baseline
 
-The planner has already rerun the Stata pipeline with `startq = 2024q4`, `endq = 2025q1`. By the time you read this, the following ground-truth files exist in the **sibling** repo at `E:/GitHub/public-US-funds-data/output/`:
+The planner has rerun the Stata pipeline for `2024q4 + 2025q1`. The following ground-truth files exist in the **sibling** repo at `E:/GitHub/public-US-funds-data/output/`:
 
-| Path | What it is |
-|---|---|
-| `processed/2024q4.dta` | New: Python load+enrich for 2024q4 zip |
-| `processed/2025q1.dta` | Regenerated: should be unchanged from before |
-| `cleaned/2024q3.dta` | New: 2024q4 zip cleaned (note relabel) |
-| `cleaned/2024q4.dta` | Regenerated: should be unchanged from before |
-| `extra/nport_unique_portfolio_holdings.dta` | **REGENERATED — now spans both quarters; the actual test target** |
-| `extra/nport_unique_report_fund_map.dta` | Regenerated |
-| `masterfile/2024q4.dta` | New: masterfile filtered to `quarter_report = 2024q3` |
-| `masterfile/2025q1.dta` | Regenerated — must still parity-match the prior run |
+| Path | Rows / size | What it is |
+|---|---|---|
+| `processed/2024q4.dta` | 5.2 GB | Python load+enrich for 2024q4 zip |
+| `processed/2025q1.dta` | 6.0 GB | Unchanged from prior run |
+| `cleaned/2024q3.dta` | 5.3 GB | From 2024q4 zip (relabeled) |
+| `cleaned/2024q4.dta` | 6.0 GB | From 2025q1 zip (relabeled) |
+| `extra/nport_unique_portfolio_holdings.dta` | 468 MB | **Spans both quarters. E-step dropped 28,906 outdated reports out of 10,928,815 loaded → 10,899,909 kept.** |
+| `extra/nport_unique_report_fund_map.dta` | 1.8 MB | Cross-quarter accession map |
+| `masterfile/2024q4.dta` | **5,890,680 rows** (5.8 GB) | `quarter_report = 2024q4`. **Both zips contribute**: 1,237,761 rows with quarter_reference=2024q3 + 4,652,919 with quarter_reference=2024q4. |
+| `masterfile/2025q1.dta` | **1,190,035 rows** (1.2 GB) | `quarter_report = 2025q1`. **Must match single-quarter prior run** — regression check. |
+
+### Per-step verify gate row counts
+
+When you run the Polars pipeline for both quarters, these numbers are what each step must hit:
+
+- After step 1 (load_tsvs) for each quarter: row count matches the corresponding `processed/{quarter}.dta`.
+- After step 2 (clean_quarter) for each quarter: row count matches the corresponding `cleaned/{relabeled}.dta`.
+- After step 3 (unique_holdings): **10,899,909 rows** (Stata's value).
+- After step 4 (masterfile) for 2024q4: **5,890,680 rows**.
+- After step 4 (masterfile) for 2025q1: **1,190,035 rows**.
+
+### Note on quarter labels
+
+Each N-PORT zip contains a *mix* of report quarters, not a single quarter. The 2025q1 zip has ~5M rows reporting Q4-2024 and ~1.2M reporting Q1-2025. The per-quarter masterfile filter (`quarter_report == yq(zip_year, zip_quarter)`) selects only rows matching the zip's name. So `masterfile/2025q1.dta` holds Q1-2025 reports only; the Q4-2024 portion of the same zip lands in `masterfile/2024q4.dta` alongside the 2024q4 zip's Q4-2024 reports.
 
 ## 3. Your task
 
