@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import argparse
 import sys
 from pathlib import Path
 
@@ -11,7 +12,6 @@ from polars_pipeline._utils import read_dta_polars
 from polars_pipeline.paths import MASTERFILE_DIR, STATA_OUT_DIR
 
 
-QUARTER = "2025q1"
 KEYS = ["accession_number", "holding_id"]
 NUMERIC_ABS_TOL = 1e-6
 STRING_EXACT_MIN_RATE = 1.0
@@ -64,10 +64,10 @@ def exact_rate(df: pl.DataFrame, left: str, right: str) -> float:
     return df.select(equal_with_nulls(pl.col(left), pl.col(right)).mean()).item()
 
 
-def main() -> int:
+def main(quarter: str = "2025q1") -> int:
     failures: list[str] = []
-    stata = read_dta_polars(STATA_OUT_DIR / f"masterfile/{QUARTER}.dta")
-    polars_df = read_dta_polars(MASTERFILE_DIR / f"{QUARTER}.dta")
+    stata = read_dta_polars(STATA_OUT_DIR / f"masterfile/{quarter}.dta")
+    polars_df = read_dta_polars(MASTERFILE_DIR / f"{quarter}.dta")
 
     row_delta = polars_df.height - stata.height
     print("Row counts")
@@ -190,4 +190,7 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--quarter", default="2025q1")
+    args = parser.parse_args()
+    sys.exit(main(args.quarter))
