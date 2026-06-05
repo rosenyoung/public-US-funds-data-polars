@@ -1,81 +1,164 @@
 # N-PORT Polars Pipeline
 
-This repository builds research-ready SEC N-PORT masterfiles from the SEC quarterly TSV data sets. The current critical path is:
+This project is a Polars port of [global-capital-allocation-project/public-US-funds-data](https://github.com/global-capital-allocation-project/public-US-funds-data). The original was a pandas + Stata pipeline; this rewrite replaces the building-side critical path with Polars, producing the same SEC N-PORT masterfile outputs from the same raw inputs — parity-verified bit-for-bit on adjacent quarters — but ~24× faster (see [benchmark/results.md](benchmark/results.md)).
 
-1. Download SEC TSV zips with `A_download_nport.sh`.
-2. Load, clean, deduplicate, and assemble masterfiles with `polars_pipeline/`.
-3. Write Stata-readable `.dta` masterfiles for downstream consumers.
+Stata is no longer required to *build* masterfiles. It remains as one output format (`.dta`) for downstream consumers who run regressions in Stata.
 
-The original pandas + Stata pipeline is preserved in git history (see commits before the Polars rewrite) but no longer ships in the working tree.
+## What it does
 
-## Quick Start
+1. Downloads SEC quarterly N-PORT TSV data sets via `A_download_nport.sh`.
+2. Loads, cleans, deduplicates (within-quarter NPORT-P/A supersession and cross-quarter newest-filing dedup), and assembles per-quarter masterfiles via `polars_pipeline/`.
+3. Writes both Parquet (canonical) and Stata-readable `.dta` masterfiles to `output_polars/`.
 
-Install dependencies:
+## Installation
 
+### 1. Install uv
+
+[uv](https://docs.astral.sh/uv/) is a fast Python package manager that handles the virtual environment and exact dependency pinning for you.
+
+**Windows (PowerShell):**
 ```powershell
+irm https://astral.sh/uv/install.ps1 | iex
+```
+
+**macOS / Linux:**
+```bash
+curl -LsSf https://astral.sh/uv/install.sh | sh
+```
+
+### 2. Clone and sync
+
+```bash
+git clone https://github.com/rosenyoung/public-US-funds-data-polars.git
+cd public-US-funds-data-polars
 uv sync
 ```
 
-Build one quarter:
+`uv sync` reads `pyproject.toml` and `uv.lock` and provisions a `.venv/` with exactly the pinned dependencies (`pandas`, `polars`, `pyreadstat`). No manual activation needed — `uv run` resolves the venv for you.
 
-```powershell
+### 3. Bash (for the download step)
+
+`A_download_nport.sh` uses `bash` + `curl` + `unzip`.
+
+- **macOS / Linux:** already present.
+- **Windows:** install [Git for Windows](https://git-scm.com/download/win) — Git Bash bundles `curl` and `unzip`. The orchestrator auto-detects the standard Git Bash install path; set `NPORT_BASH` if you have a non-default location.
+
+## Configuration
+
+### SEC contact email (required)
+
+SEC's fair-access policy requires every automated request to identify itself with a real, monitored contact email in the User-Agent header. **No registration is needed**, but the email is enforced — use something you actually read, not a throwaway. Two ways to provide it:
+
+**Per-invocation flag:**
+```bash
 uv run python run_pipeline.py --quarter 2024q4 --email you@institution.edu
 ```
 
-Build multiple quarters in chronological order:
+**Or as an environment variable:**
+```bash
+# Linux / macOS
+export NPORT_SEC_EMAIL="you@institution.edu"
 
-```powershell
-uv run python run_pipeline.py --quarter 2024q4 --quarter 2025q1 --email you@institution.edu
-```
-
-You can also set the SEC contact email once:
-
-```powershell
+# Windows PowerShell
 $env:NPORT_SEC_EMAIL = "you@institution.edu"
-uv run python run_pipeline.py --quarter 2025q1
 ```
 
-Use `--no-verify` when building on a fresh machine without legacy Stata baseline files:
+### Path overrides (optional)
 
-```powershell
-uv run python run_pipeline.py --quarter 2025q1 --no-verify
+All runtime paths default to subdirectories of the repo root. Override via env vars (e.g. to point at a shared data drive):
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `NPORT_RAW_DIR` | `raw/` | Raw SEC TSV directory |
+| `NPORT_POLARS_OUT_DIR` | `output_polars/` | Polars output root |
+| `NPORT_STATA_OUT_DIR` | `output/` | Optional Stata baseline (for parity-check scripts) |
+| `NPORT_BASH` | auto-detected | Path to `bash.exe` on Windows if not standard |
+
+Resolution logic lives in `polars_pipeline/paths.py`.
+
+## Running the pipeline
+
+### One quarter
+
+```bash
+uv run python run_pipeline.py --quarter 2024q4 --email you@institution.edu
+```
+
+Downloads the `2024q4` zip, processes through the full pipeline, and writes the masterfile to `output_polars/masterfile/`.
+
+### Multiple quarters
+
+Pass `--quarter` repeatedly. **Order must be chronological** (the orchestrator hard-fails on reversed order):
+
+```bash
+uv run python run_pipeline.py --quarter 2024q4 --quarter 2025q1
+```
+
+This exercises the cross-quarter dedup — NPORT-P filings in an earlier batch get superseded by NPORT-P/A amendments in a later batch.
+
+### Skip parity verification
+
+By default, `run_pipeline.py` checks each step against a Stata baseline at `$NPORT_STATA_OUT_DIR`. On a fresh machine without that baseline, use `--no-verify`:
+
+```bash
+uv run python run_pipeline.py --quarter 2024q4 --no-verify
+```
+
+Internal sanity checks (row counts, key uniqueness) still fire.
+
+### Measure step timing
+
+Add `--timing` to print per-step wall-clock:
+
+```bash
+uv run python run_pipeline.py --quarter 2024q4 --quarter 2025q1 --timing
 ```
 
 ## Outputs
 
-Polars outputs are written under `output_polars/`:
+Polars outputs live under `output_polars/`:
 
-- `output_polars/processed/<receipt-quarter>.parquet`
-- `output_polars/cleaned/<portfolio-quarter>.parquet`
-- `output_polars/extra/nport_unique_portfolio_holdings.parquet`
-- `output_polars/extra/nport_unique_report_fund_map.parquet`
-- `output_polars/masterfile/<quarter>.parquet`
-- `output_polars/masterfile/<quarter>.dta`
+| Path | Format | Purpose |
+|---|---|---|
+| `processed/<receipt-quarter>.parquet` | Parquet | After joining the 5 raw TSVs |
+| `cleaned/<portfolio-quarter>.parquet` | Parquet | After within-quarter NPORT-P/A supersession |
+| `extra/nport_unique_portfolio_holdings.parquet` | Parquet | After cross-quarter newest-filing dedup |
+| `extra/nport_unique_report_fund_map.parquet` | Parquet | Accession-number map |
+| `masterfile/<quarter>.parquet` | Parquet | Final canonical masterfile |
+| `masterfile/<quarter>.dta` | Stata `.dta` | Same data, Stata-readable for downstream regressions |
 
-The `.dta` masterfiles are Stata-readable handoff files. Intermediate data stays in Parquet.
+### Quarter labels
 
-## Paths
-
-All runtime paths are centralized in `polars_pipeline/paths.py` and can be overridden:
-
-- `NPORT_RAW_DIR`: raw SEC TSV directory, default `raw/`
-- `NPORT_STATA_OUT_DIR`: optional legacy Stata baseline directory, default `output/`
-- `NPORT_POLARS_OUT_DIR`: Polars output directory, default `output_polars/`
+SEC names each zip by its *receipt* quarter (when filings were submitted). The dominant *portfolio-report* quarter inside is typically one back, but a single zip can contain multiple report quarters (early filings of the current quarter, amendments of older quarters). The pipeline preserves both labelings — `cleaned/` files are named by the dominant portfolio quarter; `masterfile/` files use the zip label and filter rows by `quarter_report`. This matches the original pipeline exactly.
 
 ## Performance
 
-The Polars rewrite processes the two-quarter parity test (`2024q4`, `2025q1`) in 211.1 seconds of pipeline wall-clock time, compared with about 84 minutes for the original pandas + Stata critical path, or about 24x faster on the benchmark machine.
+The Polars rewrite processes the two-quarter parity test (`2024q4 + 2025q1`, 10.9 million unique-holding rows after dedup) in **211.1 seconds** of pipeline wall-clock, vs ~84 minutes for the original pandas + Stata critical path — **~24× faster** on the benchmark machine.
 
-See [benchmark/results.md](benchmark/results.md) for the step-level timing table and hardware details.
+Full per-step table and hardware details: [benchmark/results.md](benchmark/results.md).
 
-## Parity Checks
+## Parity checks against the original pipeline
 
-When legacy Stata outputs are available, compare Polars outputs against them:
+If you have the original pandas + Stata pipeline outputs at `$NPORT_STATA_OUT_DIR` (either from a fresh run of the legacy code or from a parity-verified source), three scripts compare Polars output against them:
 
-```powershell
+```bash
 uv run python compare/compare_unique_holdings.py
 uv run python compare/compare_masterfile.py --quarter 2024q4
 uv run python compare/compare_masterfile.py --quarter 2025q1
 ```
 
-Each script prints `PARITY: OK` on success (`UNIQUE_HOLDINGS PARITY: OK` for the unique holdings compare).
+Each prints `PARITY: OK` (or `UNIQUE_HOLDINGS PARITY: OK`) when row counts, schemas, key uniqueness, and every column's values agree. The Polars rewrite was developed against these gates.
+
+## Recovering the original Stata + pandas pipeline
+
+The legacy `B_processing_functions_nport.py`, `C_nport_build.py`, `D_clean_quarters.do`, `E_unique_portfolio_holdings.do`, `F_masterfile_quarters.do`, and `NPORT_Master.do` are preserved in git history but no longer ship in the working tree. To recover:
+
+```bash
+# View a single file at the pre-archive state
+git show 3f2750f:legacy/NPORT_Master.do
+
+# Restore the whole legacy/ folder into the working tree
+git checkout 3f2750f -- legacy/
+```
+
+Commit `3f2750f` is the last point where `legacy/` was committed.
