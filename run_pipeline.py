@@ -72,6 +72,7 @@ def main() -> int:
     parser.add_argument("--quarter", action="append", required=True, dest="quarters")
     parser.add_argument("--email", default=os.environ.get("NPORT_SEC_EMAIL"))
     parser.add_argument("--no-verify", action="store_true")
+    parser.add_argument("--no-dta", action="store_true")
     parser.add_argument("--timing", action="store_true")
     args = parser.parse_args()
 
@@ -89,6 +90,7 @@ def main() -> int:
             quarters=args.quarters,
             timing=args.timing,
             verify=not args.no_verify,
+            write_dta=not args.no_dta,
         )
     except Exception as exc:
         print(f"ERROR: {exc}", file=sys.stderr)

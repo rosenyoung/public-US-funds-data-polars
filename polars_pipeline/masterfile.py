@@ -6,7 +6,7 @@ from polars_pipeline._utils import c, quarter_to_stata_tq, report_unique, write_
 from polars_pipeline.paths import CLEANED_DIR, EXTRA_DIR, MASTERFILE_DIR
 
 
-def run(quarter: str = "2025q1") -> pl.DataFrame:
+def run(quarter: str = "2025q1", write_dta: bool = True) -> pl.DataFrame:
     quarter_tq = quarter_to_stata_tq(quarter)
     holdings_path = EXTRA_DIR / "nport_unique_portfolio_holdings.parquet"
     parquet_path = MASTERFILE_DIR / f"{quarter}.parquet"
@@ -95,14 +95,18 @@ def run(quarter: str = "2025q1") -> pl.DataFrame:
     master = master.select(final_order)
 
     master.write_parquet(parquet_path)
-    write_dta_polars(master, dta_path)
     print(f"Saved to {parquet_path}")
-    print(f"Saved to {dta_path}")
+    if write_dta:
+        write_dta_polars(master, dta_path)
+        print(f"Saved to {dta_path}")
+    else:
+        print("Skipped Stata .dta export (--no-dta).")
     return master
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--quarter", default="2025q1")
+    parser.add_argument("--no-dta", action="store_true")
     args = parser.parse_args()
-    run(args.quarter)
+    run(args.quarter, write_dta=not args.no_dta)

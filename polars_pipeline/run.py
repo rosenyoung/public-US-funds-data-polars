@@ -127,6 +127,7 @@ def run(
     quarters: str | list[str] | None = None,
     timing: bool = False,
     verify: bool = True,
+    write_dta: bool = True,
 ) -> None:
     quarters = _normalize_quarters(quarters)
     timings: list[tuple[str, str | None, float]] = []
@@ -157,9 +158,14 @@ def run(
 
     for quarter in quarters:
         if timing:
-            _run_timed(timings, "masterfile", quarter, lambda q=quarter: masterfile.run(q))
+            _run_timed(
+                timings,
+                "masterfile",
+                quarter,
+                lambda q=quarter: masterfile.run(q, write_dta=write_dta),
+            )
         else:
-            masterfile.run(quarter)
+            masterfile.run(quarter, write_dta=write_dta)
         verify_step_4(quarter, verify=verify)
 
     if timing:
@@ -171,5 +177,11 @@ if __name__ == "__main__":
     parser.add_argument("--quarter", action="append", dest="quarters")
     parser.add_argument("--timing", action="store_true")
     parser.add_argument("--no-verify", action="store_true")
+    parser.add_argument("--no-dta", action="store_true")
     args = parser.parse_args()
-    run(args.quarters, timing=args.timing, verify=not args.no_verify)
+    run(
+        args.quarters,
+        timing=args.timing,
+        verify=not args.no_verify,
+        write_dta=not args.no_dta,
+    )

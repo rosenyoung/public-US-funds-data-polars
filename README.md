@@ -8,7 +8,7 @@ Stata is no longer required to *build* masterfiles. It remains as one output for
 
 1. Downloads SEC quarterly N-PORT TSV data sets via `A_download_nport.sh`.
 2. Loads, cleans, deduplicates (within-quarter NPORT-P/A supersession and cross-quarter newest-filing dedup), and assembles per-quarter masterfiles via `polars_pipeline/`.
-3. Writes both Parquet (canonical) and Stata-readable `.dta` masterfiles to `output_polars/`.
+3. Writes Parquet masterfiles to `output_polars/`, with optional Stata-readable `.dta` exports.
 
 ## Installation
 
@@ -114,6 +114,16 @@ Add `--timing` to print per-step wall-clock:
 uv run python run_pipeline.py --quarter 2024q4 --quarter 2025q1 --timing
 ```
 
+### Skip Stata `.dta` exports
+
+Add `--no-dta` for parquet-only production runs:
+
+```bash
+uv run python run_pipeline.py --quarter 2024q4 --no-verify --no-dta
+```
+
+This prevents new `.dta` masterfile writes. It does not delete existing `.dta` files.
+
 ## Outputs
 
 Polars outputs live under `output_polars/`:
@@ -125,7 +135,7 @@ Polars outputs live under `output_polars/`:
 | `extra/nport_unique_portfolio_holdings.parquet` | Parquet | After cross-quarter newest-filing dedup |
 | `extra/nport_unique_report_fund_map.parquet` | Parquet | Accession-number map |
 | `masterfile/<quarter>.parquet` | Parquet | Final canonical masterfile |
-| `masterfile/<quarter>.dta` | Stata `.dta` | Same data, Stata-readable for downstream regressions |
+| `masterfile/<quarter>.dta` | Stata `.dta` | Optional export unless `--no-dta` is set |
 
 ### Quarter labels
 
