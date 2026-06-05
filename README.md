@@ -6,7 +6,7 @@ This repository builds research-ready SEC N-PORT masterfiles from the SEC quarte
 2. Load, clean, deduplicate, and assemble masterfiles with `polars_pipeline/`.
 3. Write Stata-readable `.dta` masterfiles for downstream consumers.
 
-The original pandas + Stata pipeline is archived under `legacy/`. See [legacy/README_LEGACY.md](legacy/README_LEGACY.md) if you need to reproduce the historical workflow.
+The original pandas + Stata pipeline is preserved in git history (see commits before the Polars rewrite) but no longer ships in the working tree.
 
 ## Quick Start
 
