@@ -46,7 +46,115 @@ FLOAT_COLUMNS = {
     "net_operating_expenses",
     "market_price_per_share",
     "nav_per_share",
+    "commission",
+    "gross_commission",
+    "principal_total_purchase_sale",
+    "purchase_value",
+    "redeem_value",
+    "purchased_avg_pct_cash",
+    "purchased_stdv_pct_cash",
+    "purchased_avg_pct_non_cash",
+    "purchased_stdv_pct_non_cash",
+    "redeemed_avg_pct_cash",
+    "redeemed_stdv_pct_cash",
+    "redeemed_avg_pct_non_cash",
+    "redeemed_stdv_pct_non_cash",
+    "purch_avg_fee_per_unit",
+    "purch_avg_fee_same_day",
+    "purch_avg_fee_percentage",
+    "purch_avg_fee_cash_per_unit",
+    "purch_avg_fee_cash_same_day",
+    "purch_avg_fee_cash_percentage",
+    "redeem_avg_fee_per_unit",
+    "redeem_avg_fee_same_day",
+    "redeem_avg_fee_percentage",
+    "redeem_avg_fee_cash_per_unit",
+    "redeem_avg_fee_cash_same_day",
+    "redeem_avg_fee_cash_percentage",
+    "annual_diff_b4_fee_expense",
+    "annual_diff_after_fee_expense",
+    "annual_stdv_b4_fee_expense",
+    "annual_stdv_after_fee_expense",
+    "line_of_credit_size",
+    "average_credit_line_used",
+    "lending_loan_average",
+    "borrowing_loan_average",
+    "new_series_agg_value",
+    "total_value_additional_unit",
+    "value_unit_placed_subsequent",
+    "total_asset_for_all_series",
+    "total_asset",
+    "gross_premium_received",
+    "gross_premium_received_sec1035",
+    "contract_value_redeemed",
+    "contrac_value_redeemed_sec1035",
+    "divested_num_shares",
+    "total_num_shares",
 }
+
+DATE_COLUMNS.update(
+    {
+        "advisor_start_date",
+        "advisor_terminated_date",
+        "divested_date",
+    }
+)
+
+INT_COLUMNS.update(
+    {
+        "num_shares_per_creation_unit",
+        "redeemed_shares_per_creation_unit",
+        "days_credit_used",
+        "lending_days_outstanding",
+        "borrowing_days_outstanding",
+        "existing_series_cnt",
+        "new_series_cnt",
+        "series_current_prospectus",
+        "series_cnt_additional_units",
+        "num_contracts",
+        "num_contract_sold",
+        "num_contract_affected_paid",
+        "num_contract_affected_redeemed",
+    }
+)
+
+
+OUTPUT_KEYS = {
+    "ncen_submission": ["accession_number"],
+    "ncen_registrants": ["accession_number"],
+    "ncen_funds": ["fund_id"],
+    "ncen_service_providers": ["source_table", "source_row_nr", "fund_id"],
+    "ncen_brokers": ["source_table", "source_row_nr"],
+    "ncen_etfs": ["fund_id"],
+    "ncen_authorized_participants": ["source_row_nr"],
+    "ncen_security_exchanges": ["source_row_nr"],
+    "ncen_shares_outstanding": ["fund_id", "class_id", "ticker"],
+    "ncen_lines_of_credit": ["fund_id", "line_of_credit_seqnum"],
+    "ncen_line_of_credit_institutions": ["source_row_nr"],
+    "ncen_credit_users": ["fund_id", "line_of_credit_seqnum", "borrower_row_index"],
+    "ncen_interfund_lending": ["source_row_nr"],
+    "ncen_interfund_borrowing": ["source_row_nr"],
+    "ncen_securities_lending": ["source_table", "source_row_nr"],
+    "ncen_directors": ["accession_number", "director_seqnum", "director_file_row_nr"],
+    "ncen_uit": ["source_table", "source_row_nr"],
+}
+
+RELATIONSHIP_TABLES = [
+    "ncen_service_providers",
+    "ncen_brokers",
+    "ncen_etfs",
+    "ncen_authorized_participants",
+    "ncen_security_exchanges",
+    "ncen_shares_outstanding",
+    "ncen_lines_of_credit",
+    "ncen_line_of_credit_institutions",
+    "ncen_credit_users",
+    "ncen_interfund_lending",
+    "ncen_interfund_borrowing",
+    "ncen_securities_lending",
+    "ncen_directors",
+    "ncen_uit",
+]
 
 
 @dataclass(frozen=True)
@@ -54,6 +162,7 @@ class Phase2VerifySummary:
     row_counts: dict[str, int]
     empirical_pk_violations: dict[str, dict[str, Any]]
     fund_orphans: dict[str, dict[str, int]]
+    latest_true_counts: dict[str, int]
     latest_null_flags: dict[str, int]
     latest_flag_divergence: int
 
@@ -94,10 +203,13 @@ def run(quarter: str) -> Phase2VerifySummary:
     submission = build_submission(quarter)
     registrants = build_registrants(quarter, submission)
     funds = build_funds(quarter, submission)
+    relationships = build_relationship_outputs(quarter)
 
     submission.write_parquet(output_dir / "ncen_submission.parquet")
     registrants.write_parquet(output_dir / "ncen_registrants.parquet")
     funds.write_parquet(output_dir / "ncen_funds.parquet")
+    for table_name, df in relationships.items():
+        df.write_parquet(output_dir / f"{table_name}.parquet")
 
     return verify_phase2_outputs(quarter)
 
@@ -148,27 +260,178 @@ def build_funds(quarter: str, submission: pl.DataFrame) -> pl.DataFrame:
     )
 
 
-def verify_phase2_outputs(quarter: str) -> Phase2VerifySummary:
-    output_dir = NORMALIZED_DIR / quarter
-    tables = {
-        "ncen_submission": ("accession_number",),
-        "ncen_registrants": ("accession_number",),
-        "ncen_funds": ("fund_id",),
+def build_relationship_outputs(quarter: str) -> dict[str, pl.DataFrame]:
+    return {
+        "ncen_service_providers": build_service_providers(quarter),
+        "ncen_brokers": build_brokers(quarter),
+        "ncen_etfs": build_fund_relationship(quarter, "etf"),
+        "ncen_authorized_participants": build_fund_relationship(
+            quarter, "authorized_participant"
+        ),
+        "ncen_security_exchanges": build_fund_relationship(quarter, "security_exchange"),
+        "ncen_shares_outstanding": build_fund_relationship(quarter, "shares_outstanding"),
+        "ncen_lines_of_credit": build_fund_relationship(
+            quarter, "line_of_credit_detail"
+        ),
+        "ncen_line_of_credit_institutions": build_fund_relationship(
+            quarter, "line_of_credit_institution"
+        ),
+        "ncen_credit_users": build_credit_users(quarter),
+        "ncen_interfund_lending": build_fund_relationship(
+            quarter, "inter_fund_lending_detail"
+        ),
+        "ncen_interfund_borrowing": build_fund_relationship(
+            quarter, "inter_fund_borrowing_detail"
+        ),
+        "ncen_securities_lending": build_securities_lending(quarter),
+        "ncen_directors": build_directors(quarter),
+        "ncen_uit": build_uit(quarter),
     }
 
+
+def build_service_providers(quarter: str) -> pl.DataFrame:
+    provider_sources = {
+        "adviser": "adviser",
+        "transfer_agent": "transfer_agent",
+        "pricing_service": "pricing_service",
+        "custodian": "custodian",
+        "shareholder_servicing_agent": "shareholder_servicing_agent",
+        "admin": "admin",
+    }
+    frames = []
+    for table_name, role in provider_sources.items():
+        df = _read_raw_optional(quarter, table_name)
+        if df is None:
+            continue
+        frames.append(
+            _with_fund_context(
+                _with_source_row(df, table_name).with_columns(
+                    pl.lit(role).alias("provider_role"),
+                    pl.lit(False).alias("_broadcast"),
+                ),
+                quarter,
+            )
+        )
+
+    underwriter = _read_raw_optional(quarter, "principal_underwriter")
+    if underwriter is not None:
+        frames.append(_broadcast_accession_rows_to_funds(quarter, underwriter))
+
+    return _concat_and_type(frames)
+
+
+def build_brokers(quarter: str) -> pl.DataFrame:
+    sources = {
+        "broker_dealer": "broker_dealer",
+        "broker": "broker",
+        "principal_transaction": "principal_transaction",
+    }
+    frames = []
+    for table_name, relationship_type in sources.items():
+        df = _read_raw_optional(quarter, table_name)
+        if df is None:
+            continue
+        frames.append(
+            _with_fund_context(
+                _with_source_row(df, table_name).with_columns(
+                    pl.lit(relationship_type).alias("relationship_type")
+                ),
+                quarter,
+            )
+        )
+    return _concat_and_type(frames)
+
+
+def build_fund_relationship(quarter: str, table_name: str) -> pl.DataFrame:
+    df = _read_raw_optional(quarter, table_name)
+    if df is None:
+        return _empty_relationship_frame()
+    return _concat_and_type([_with_fund_context(_with_source_row(df, table_name), quarter)])
+
+
+def build_credit_users(quarter: str) -> pl.DataFrame:
+    df = _read_raw_optional(quarter, "credit_user")
+    if df is None:
+        return _empty_relationship_frame()
+    df = (
+        _with_source_row(df, "credit_user")
+        .with_columns(
+            pl.int_range(0, pl.len())
+            .over("fund_id", "line_of_credit_seqnum")
+            .alias("borrower_row_index")
+        )
+    )
+    return _concat_and_type([_with_fund_context(df, quarter)])
+
+
+def build_securities_lending(quarter: str) -> pl.DataFrame:
+    frames = []
+    for table_name in (
+        "security_lending",
+        "sec_lending_idemnity_provider",
+        "collateral_manager",
+    ):
+        df = _read_raw_optional(quarter, table_name)
+        if df is None:
+            continue
+        frames.append(_with_fund_context(_with_source_row(df, table_name), quarter))
+    return _concat_and_type(frames)
+
+
+def build_directors(quarter: str) -> pl.DataFrame:
+    directors = _read_raw_optional(quarter, "director")
+    if directors is None:
+        return _empty_relationship_frame()
+    directors = directors.with_row_index("director_row_nr")
+    file_numbers = _read_raw_optional(quarter, "director_file_number")
+    if file_numbers is None:
+        joined = directors.with_columns(pl.lit(None).alias("director_file_row_nr"))
+    else:
+        file_numbers = file_numbers.with_row_index("director_file_row_nr")
+        joined = directors.join(
+            file_numbers,
+            on=["accession_number", "director_seqnum"],
+            how="left",
+        )
+    return _concat_and_type([_with_accession_context(joined, quarter)])
+
+
+def build_uit(quarter: str) -> pl.DataFrame:
+    frames = []
+    for table_name in (
+        "uit",
+        "uit_admin",
+        "depositor",
+        "sponsor",
+        "trustee",
+        "contract_security",
+        "divestment",
+        "registrant_helds_security",
+        "series_cik",
+    ):
+        df = _read_raw_optional(quarter, table_name)
+        if df is None:
+            continue
+        frames.append(_with_accession_context(_with_source_row(df, table_name), quarter))
+    return _concat_and_type(frames)
+
+
+def verify_phase2_outputs(quarter: str) -> Phase2VerifySummary:
+    output_dir = NORMALIZED_DIR / quarter
     row_counts: dict[str, int] = {}
     violations: dict[str, dict[str, Any]] = {}
-    for table_name, key in tables.items():
+    for table_name, key in OUTPUT_KEYS.items():
         df = pl.read_parquet(output_dir / f"{table_name}.parquet")
         row_counts[table_name] = df.height
-        violation = _empirical_pk_violation(df, list(key))
+        violation = _empirical_pk_violation(df, key)
         if violation:
             violations[table_name] = violation
 
     return Phase2VerifySummary(
         row_counts=row_counts,
         empirical_pk_violations=violations,
-        fund_orphans=fund_orphan_counts(quarter),
+        fund_orphans=_normalized_fund_orphans(output_dir),
+        latest_true_counts=_latest_true_counts(output_dir),
         latest_null_flags=_latest_null_flags(output_dir),
         latest_flag_divergence=_latest_flag_divergence(output_dir),
     )
@@ -197,6 +460,11 @@ def fund_orphan_counts(quarter: str) -> dict[str, dict[str, int]]:
     return results
 
 
+def _read_raw_optional(quarter: str, table_name: str) -> pl.DataFrame | None:
+    path = RAW_TABLES_DIR / quarter / f"{table_name}.parquet"
+    return pl.read_parquet(path) if path.exists() else None
+
+
 def _read_raw(quarter: str, table_name: str) -> pl.DataFrame:
     path = RAW_TABLES_DIR / quarter / f"{table_name}.parquet"
     if not path.exists():
@@ -204,18 +472,126 @@ def _read_raw(quarter: str, table_name: str) -> pl.DataFrame:
     return pl.read_parquet(path)
 
 
+def _fund_context(quarter: str) -> pl.DataFrame:
+    return pl.read_parquet(NORMALIZED_DIR / quarter / "ncen_funds.parquet").select(
+        "fund_id",
+        pl.col("accession_number").alias("_ctx_accession_number"),
+        pl.col("fund_name").alias("_ctx_fund_name"),
+        pl.col("series_id").alias("_ctx_series_id"),
+        "cik",
+        pl.col("file_num").alias("registrant_file_num"),
+        "report_ending_period",
+        "latest_filing_flag_fund",
+    )
+
+
+def _accession_context(quarter: str) -> pl.DataFrame:
+    return pl.read_parquet(NORMALIZED_DIR / quarter / "ncen_submission.parquet").select(
+        "accession_number",
+        "cik",
+        pl.col("file_num").alias("registrant_file_num"),
+        "report_ending_period",
+        "latest_filing_flag_accession",
+    )
+
+
+def _with_source_row(df: pl.DataFrame, source_table: str) -> pl.DataFrame:
+    return df.with_row_index("source_row_nr").with_columns(
+        pl.lit(source_table).alias("source_table")
+    )
+
+
+def _with_fund_context(df: pl.DataFrame, quarter: str) -> pl.DataFrame:
+    _require_columns(df, ["fund_id"])
+    joined = df.join(_fund_context(quarter), on="fund_id", how="left")
+    expressions = [
+        (c("_ctx_accession_number").is_null() & c("fund_id").is_not_null()).alias(
+            "_fund_orphan"
+        ),
+        c("_ctx_accession_number").alias("accession_number"),
+        c("_ctx_fund_name").alias("context_fund_name"),
+        c("latest_filing_flag_fund").fill_null(False).alias("latest_filing_flag_fund"),
+    ]
+    if "series_id" in joined.columns:
+        expressions.append(pl.coalesce(c("series_id"), c("_ctx_series_id")).alias("series_id"))
+    else:
+        expressions.append(c("_ctx_series_id").alias("series_id"))
+    return joined.with_columns(expressions).drop("_ctx_accession_number", "_ctx_fund_name", "_ctx_series_id")
+
+
+def _with_accession_context(df: pl.DataFrame, quarter: str) -> pl.DataFrame:
+    _require_columns(df, ["accession_number"])
+    return df.join(_accession_context(quarter), on="accession_number", how="left")
+
+
+def _broadcast_accession_rows_to_funds(
+    quarter: str,
+    underwriter: pl.DataFrame,
+) -> pl.DataFrame:
+    source = _with_source_row(underwriter, "principal_underwriter").with_columns(
+        pl.lit("principal_underwriter").alias("provider_role")
+    )
+    funds = _fund_context(quarter).select(
+        pl.col("_ctx_accession_number").alias("accession_number"),
+        "fund_id",
+        pl.col("_ctx_fund_name").alias("context_fund_name"),
+        pl.col("_ctx_series_id").alias("series_id"),
+        "cik",
+        "registrant_file_num",
+        "report_ending_period",
+        "latest_filing_flag_fund",
+    )
+    broadcast = source.join(funds, on="accession_number", how="inner").with_columns(
+        pl.lit(True).alias("_broadcast"),
+        pl.lit(False).alias("_fund_orphan"),
+    )
+    matched = funds.select("accession_number").unique()
+    unmatched = (
+        source.join(matched, on="accession_number", how="anti")
+        .with_columns(
+            pl.lit(None, dtype=pl.String).alias("fund_id"),
+            pl.lit(None, dtype=pl.String).alias("context_fund_name"),
+            pl.lit(None, dtype=pl.String).alias("series_id"),
+            pl.lit(None, dtype=pl.String).alias("cik"),
+            pl.lit(None, dtype=pl.String).alias("registrant_file_num"),
+            pl.lit(None, dtype=pl.Date).alias("report_ending_period"),
+            pl.lit(False).alias("latest_filing_flag_fund"),
+            pl.lit(False).alias("_broadcast"),
+            pl.lit(False).alias("_fund_orphan"),
+        )
+    )
+    return _concat_frames([broadcast, unmatched])
+
+
+def _concat_and_type(frames: list[pl.DataFrame]) -> pl.DataFrame:
+    return _apply_core_types(_concat_frames(frames))
+
+
+def _concat_frames(frames: list[pl.DataFrame]) -> pl.DataFrame:
+    if not frames:
+        return _empty_relationship_frame()
+    return pl.concat(frames, how="diagonal_relaxed")
+
+
+def _empty_relationship_frame() -> pl.DataFrame:
+    return pl.DataFrame({"source_row_nr": pl.Series([], dtype=pl.UInt32)})
+
+
+
 def _apply_core_types(df: pl.DataFrame) -> pl.DataFrame:
     expressions: list[pl.Expr] = []
+    schema = dict(zip(df.columns, df.dtypes))
     for column in df.columns:
-        if column in DATE_COLUMNS:
+        dtype = schema[column]
+        if column in DATE_COLUMNS and dtype == pl.String:
             expressions.append(
                 c(column).str.strptime(pl.Date, "%d-%b-%Y", strict=False).alias(column)
             )
-        elif _is_boolean_column(df, column):
+        elif dtype == pl.String and _is_boolean_column(df, column):
             expressions.append(_yn_to_bool(c(column)).alias(column))
-        elif column in INT_COLUMNS:
+        elif column in INT_COLUMNS and dtype == pl.String:
             expressions.append(_numeric_expr(column, pl.Int64))
-        elif column in FLOAT_COLUMNS:
+        elif column in FLOAT_COLUMNS and dtype == pl.String:
             expressions.append(_numeric_expr(column, pl.Float64))
     return df.with_columns(expressions) if expressions else df
 
@@ -306,6 +682,15 @@ def _empirical_pk_violation(
     df: pl.DataFrame,
     primary_key: list[str],
 ) -> dict[str, Any] | None:
+    if df.height == 0:
+        return None
+    missing = sorted(set(primary_key) - set(df.columns))
+    if missing:
+        return {
+            "primary_key": primary_key,
+            "row_count": df.height,
+            "missing_key_columns": missing,
+        }
     unique_keys = df.select(pl.struct(primary_key).n_unique()).item()
     if unique_keys == df.height:
         return None
@@ -329,17 +714,56 @@ def _empirical_pk_violation(
 
 
 def _latest_null_flags(output_dir: Path) -> dict[str, int]:
-    tables = {
-        "ncen_submission": "latest_filing_flag_accession",
-        "ncen_registrants": "latest_filing_flag_accession",
-        "ncen_funds": "latest_filing_flag_fund",
-    }
+    tables = _latest_flag_tables(output_dir)
     return {
         table_name: pl.read_parquet(output_dir / f"{table_name}.parquet")
         .select(c(flag_name).is_null().sum())
         .item()
         for table_name, flag_name in tables.items()
     }
+
+
+def _latest_true_counts(output_dir: Path) -> dict[str, int]:
+    return {
+        table_name: pl.read_parquet(output_dir / f"{table_name}.parquet")
+        .select(c(flag_name).sum())
+        .item()
+        for table_name, flag_name in _latest_flag_tables(output_dir).items()
+    }
+
+
+def _latest_flag_tables(output_dir: Path) -> dict[str, str]:
+    tables: dict[str, str] = {}
+    for path in sorted(output_dir.glob("ncen_*.parquet")):
+        columns = pl.read_parquet(path, n_rows=0).columns
+        if "latest_filing_flag_accession" in columns:
+            tables[path.stem] = "latest_filing_flag_accession"
+        elif "latest_filing_flag_fund" in columns:
+            tables[path.stem] = "latest_filing_flag_fund"
+    return tables
+
+
+def _normalized_fund_orphans(output_dir: Path) -> dict[str, dict[str, int]]:
+    results: dict[str, dict[str, int]] = {}
+    for path in sorted(output_dir.glob("ncen_*.parquet")):
+        df = pl.read_parquet(path)
+        if "_fund_orphan" not in df.columns:
+            continue
+        orphan_rows = df.select(c("_fund_orphan").fill_null(False).sum()).item()
+        if not orphan_rows:
+            continue
+        orphan_fund_ids = (
+            df.filter(c("_fund_orphan").fill_null(False))
+            .select(c("fund_id").n_unique())
+            .item()
+            if "fund_id" in df.columns
+            else 0
+        )
+        results[path.stem] = {
+            "orphan_rows": orphan_rows,
+            "orphan_fund_ids": orphan_fund_ids,
+        }
+    return results
 
 
 def _latest_flag_divergence(output_dir: Path) -> int:

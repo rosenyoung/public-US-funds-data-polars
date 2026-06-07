@@ -19,10 +19,10 @@ def run(quarters: list[str]) -> None:
         baseline_path = validate.write_baseline(quarter, baseline)
         print(f"Wrote baseline: {baseline_path}", flush=True)
 
-        print(f"Building N-CEN normalized core tables for {quarter} ...", flush=True)
+        print(f"Building N-CEN normalized tables for {quarter} ...", flush=True)
         summary = normalize.run(quarter)
         print(
-            f"Wrote normalized core tables for {quarter} to "
+            f"Wrote normalized tables for {quarter} to "
             f"{NORMALIZED_DIR / quarter}",
             flush=True,
         )
@@ -30,6 +30,10 @@ def run(quarters: list[str]) -> None:
             print(f"{quarter} {table_name}: rows={row_count:,}", flush=True)
         print(
             f"{quarter} latest flag null counts: {summary.latest_null_flags}",
+            flush=True,
+        )
+        print(
+            f"{quarter} latest flag TRUE counts: {summary.latest_true_counts}",
             flush=True,
         )
         print(
@@ -45,7 +49,7 @@ def run(quarters: list[str]) -> None:
             )
         if summary.fund_orphans:
             print(
-                f"WARN: raw fund_id orphan counts for {quarter}: "
+                f"WARN: normalized fund_id orphan counts for {quarter}: "
                 f"{summary.fund_orphans}",
                 flush=True,
             )
