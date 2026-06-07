@@ -35,7 +35,7 @@ Verified via HEAD requests against SEC:
   - `2019q1_ncen.zip` — **11.0 MB**
   - Recent quarters (`2024q4`, `2025q1`, `2026q1`) — **10–17 MB**
 - Roughly 25× smaller than N-PORT zips (240–440 MB) because N-CEN is annual census-level data rather than per-holding portfolio data. Memory pressure is a non-issue; lazy scanning is still recommended for consistency, not for survival.
-- **The 1.5× spread between the smallest valid zip (655 KB) and a "no real data" 404 page (~53 KB) is much narrower than for N-PORT.** Size-based "is this a real download" gates need to handle this — see the downloader section.
+- **The size gap between the smallest valid zip and a 404 page is much narrower than for N-PORT.** N-PORT's smallest real zip is 240 MB vs SEC's ~53 KB 404 page — a ~4,500× gap, so any naive size threshold works. N-CEN's smallest real zip is 655 KB vs the same ~53 KB 404 — only a ~12× gap. The downloader's size threshold still works at 100 KB (below 655 KB, well above 53 KB), but the margin is tighter and combining it with `unzip -t` plus required-file checks is essential — see the downloader section.
 
 ### Contents
 
@@ -431,21 +431,31 @@ UIT-specific information should stay separate from management-company fund outpu
 
 Do not copy the N-PORT holdings dedup logic blindly. N-CEN is annual census data and has different semantics.
 
-Recommended initial behavior:
+### Why a single accession-level "latest" flag is not enough
+
+A registrant can file N-CEN at the same `report_ending_period` multiple times, each filing covering a different *subset* of series. If we compute "latest" purely at the accession grain and then join that flag outward to fund-level tables by `accession_number`, we'd silently drop series that were reported in earlier filings but not in the latest one. The latest flag has to be computed *at* the grain it's consumed at.
+
+### Two flags, computed independently
+
+Define **two** latest-filing flags, each computed at its consumer grain:
+
+1. **`latest_filing_flag_accession`** — for accession/registrant-level outputs (`ncen_submission`, `ncen_registrants`, `ncen_directors`, accession-grain provider rows). Grain: `(cik, file_num, report_ending_period)`. One winner per group.
+
+2. **`latest_filing_flag_fund`** — for fund/series-level outputs (`ncen_funds`, fund-grain rows in `ncen_service_providers`, `ncen_brokers`, `ncen_etfs`). Grain: `(cik, file_num, report_ending_period, series_id)`. One winner per `(registrant × series × period)`.
+
+Both flags use the same **tie-break order**:
+
+- Filing type: `N-CEN/A` (amendment) supersedes `N-CEN` when both are present
+- `filing_date` descending
+- `accession_number` descending (deterministic final tie-break)
+
+The two flags **do not collapse to one**. A given accession can win at the accession grain but lose at the fund grain for a particular series — that's the case the single-flag approach silently mishandles. Both flags must be materialized and joined into their respective output tables explicitly.
+
+### Initial behavior
 
 1. Preserve all submissions in raw and normalized outputs.
-2. Add a `latest_filing_flag` table or column by grouping on a stable registrant/report-period key:
-   - `cik`
-   - `file_num`
-   - `report_ending_period`
-   - optionally `series_id` for fund outputs
-3. For each group, sort by:
-   - `filing_date`
-   - amendment preference where `N-CEN/A` supersedes `N-CEN` when later
-   - `accession_number` as a deterministic final tie-breaker
-4. Produce optional `latest_only` outputs later if analysis needs them.
-
-The first implementation should not drop amended or older submissions from the preserved dataset.
+2. Compute both latest flags as columns on the relevant normalized tables.
+3. Produce optional `latest_only` views/outputs later if analysis needs them — but never drop raw rows from the preserved dataset.
 
 ## Polars Implementation Notes
 
@@ -538,14 +548,21 @@ Deliverables:
 - Build `ncen_funds.parquet`.
 - Add accession/fund key relationship checks.
 - Apply typing to dates, numerics, and booleans here (not in raw).
-- **Implement `latest_filing_flag` here, not in Phase 3.** All Phase 3 relationship tables should be able to inherit a single, consistent latest/obsolete-filing semantic — defining it after the relationship tables exist invites inconsistency. The flag goes on `ncen_submission` (and is joined into the others via `accession_number`) rather than being recomputed per table.
+- **Implement BOTH latest-filing flags here**, computed at their consumer grains per the design above:
+  - `latest_filing_flag_accession` materialized on `ncen_submission` and `ncen_registrants`.
+  - `latest_filing_flag_fund` materialized on `ncen_funds`.
+- **Pre-flight design check**: before writing the flag computation code, sanity-check the data. Pick a recent quarter (`2026q1`), count how many `(cik, file_num, report_ending_period)` groups have >1 accession, and how many `(cik, file_num, report_ending_period, series_id)` groups have >1 accession. If the fund-grain count is materially larger than the accession-grain count, that confirms the single-flag approach was wrong and the dual-flag design is necessary. Log both counts in the Phase 2 verify gate.
+- Phase 3 relationship tables will inherit these flags via the appropriate-grain join — they don't recompute.
 
-Deliverable: clean filing, registrant, and fund-level tables, all carrying `latest_filing_flag`.
+Deliverable: clean filing, registrant, and fund-level tables, each carrying the latest-filing flag(s) appropriate to their grain.
 
 ### Phase 3: Relationship Tables
 
 - Build service provider, broker, director, ETF, credit, securities lending, and UIT outputs.
-- Each relationship table inherits `latest_filing_flag` via `accession_number` join — do not recompute.
+- Each relationship table inherits the latest-filing flag **at its own grain**:
+  - Fund-grain rows (service providers, brokers, ETFs by fund) inherit `latest_filing_flag_fund` via `(cik, file_num, report_ending_period, series_id)` join.
+  - Accession-grain rows (directors, principal underwriter, public accountant) inherit `latest_filing_flag_accession` via `accession_number` join.
+- Do not recompute the flags here.
 - Each output respects its declared grain rule from `docs/ncen_tables.md`.
 - Add row-count checks from source groups to normalized outputs.
 
