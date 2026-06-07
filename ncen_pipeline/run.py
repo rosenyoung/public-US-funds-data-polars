@@ -28,6 +28,15 @@ def run(quarters: list[str]) -> None:
         )
         for table_name, row_count in summary.row_counts.items():
             print(f"{quarter} {table_name}: rows={row_count:,}", flush=True)
+        print(
+            f"{quarter} latest flag null counts: {summary.latest_null_flags}",
+            flush=True,
+        )
+        print(
+            f"{quarter} latest flag divergence rows: "
+            f"{summary.latest_flag_divergence:,}",
+            flush=True,
+        )
         if summary.empirical_pk_violations:
             print(
                 f"WARN: normalized empirical PK violations for {quarter}: "

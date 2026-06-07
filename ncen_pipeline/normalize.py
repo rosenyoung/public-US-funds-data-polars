@@ -54,6 +54,8 @@ class Phase2VerifySummary:
     row_counts: dict[str, int]
     empirical_pk_violations: dict[str, dict[str, Any]]
     fund_orphans: dict[str, dict[str, int]]
+    latest_null_flags: dict[str, int]
+    latest_flag_divergence: int
 
 
 def preflight_design_check(quarter: str = "2026q1") -> dict[str, int]:
@@ -167,6 +169,8 @@ def verify_phase2_outputs(quarter: str) -> Phase2VerifySummary:
         row_counts=row_counts,
         empirical_pk_violations=violations,
         fund_orphans=fund_orphan_counts(quarter),
+        latest_null_flags=_latest_null_flags(output_dir),
+        latest_flag_divergence=_latest_flag_divergence(output_dir),
     )
 
 
@@ -244,21 +248,43 @@ def _add_latest_flag(
     flag_name: str,
 ) -> pl.DataFrame:
     _require_columns(df, [*grain, "accession_number", "submission_type", "filing_date"])
-    ranked = df.with_columns(_tie_break_expr())
+    group_cols = [f"_latest_group_{column}" for column in grain]
+    ranked = (
+        df.with_row_index("_latest_row_nr")
+        .with_columns(_tie_break_expr(), *_latest_group_exprs(grain))
+    )
     winners = (
         ranked.sort(
-            by=[*grain, "_amendment_rank", "filing_date", "accession_number"],
-            descending=[False] * len(grain) + [True, True, True],
+            by=[*group_cols, "_amendment_rank", "filing_date", "accession_number"],
+            descending=[False] * len(group_cols) + [True, True, True],
             nulls_last=True,
         )
-        .group_by(grain)
-        .agg(c("accession_number").first().alias("_latest_accession"))
+        .group_by(group_cols)
+        .agg(c("_latest_row_nr").first())
+        .select("_latest_row_nr")
+        .with_columns(pl.lit(True).alias(flag_name))
     )
     return (
-        ranked.join(winners, on=grain, how="left")
-        .with_columns((c("accession_number") == c("_latest_accession")).alias(flag_name))
-        .drop("_amendment_rank", "_latest_accession")
+        ranked.join(winners, on="_latest_row_nr", how="left")
+        .with_columns(c(flag_name).fill_null(False))
+        .drop("_latest_row_nr", "_amendment_rank", *group_cols)
     )
+
+
+def _latest_group_exprs(grain: list[str]) -> list[pl.Expr]:
+    expressions = []
+    for column in grain:
+        output = f"_latest_group_{column}"
+        if column == "file_num":
+            expressions.append(
+                pl.when(c("file_num").is_null())
+                .then(pl.concat_str(pl.lit("__missing_file_num__"), c("accession_number")))
+                .otherwise(c("file_num"))
+                .alias(output)
+            )
+        else:
+            expressions.append(c(column).alias(output))
+    return expressions
 
 
 def _tie_break_expr() -> pl.Expr:
@@ -300,3 +326,30 @@ def _empirical_pk_violation(
         "duplicate_groups": duplicate_summary["duplicate_groups"],
         "duplicate_rows": duplicate_summary["duplicate_rows"],
     }
+
+
+def _latest_null_flags(output_dir: Path) -> dict[str, int]:
+    tables = {
+        "ncen_submission": "latest_filing_flag_accession",
+        "ncen_registrants": "latest_filing_flag_accession",
+        "ncen_funds": "latest_filing_flag_fund",
+    }
+    return {
+        table_name: pl.read_parquet(output_dir / f"{table_name}.parquet")
+        .select(c(flag_name).is_null().sum())
+        .item()
+        for table_name, flag_name in tables.items()
+    }
+
+
+def _latest_flag_divergence(output_dir: Path) -> int:
+    submission = pl.read_parquet(output_dir / "ncen_submission.parquet").select(
+        "accession_number",
+        "latest_filing_flag_accession",
+    )
+    funds = pl.read_parquet(output_dir / "ncen_funds.parquet")
+    return (
+        funds.join(submission, on="accession_number", how="left")
+        .filter(c("latest_filing_flag_fund") != c("latest_filing_flag_accession"))
+        .height
+    )
