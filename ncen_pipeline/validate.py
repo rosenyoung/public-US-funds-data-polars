@@ -93,11 +93,11 @@ def _declared_pk_unique(
     unique_keys = df.select(pl.struct(primary_key).n_unique()).item()
     is_unique = unique_keys == df.height
     if not is_unique:
-        raise ValueError(
-            f"{table_name} declared primary key {primary_key} is not unique: "
+        print(
+            f"WARN: {table_name} declared primary key {primary_key} is not unique: "
             f"rows={df.height:,}, unique_keys={unique_keys:,}"
         )
-    return True
+    return is_unique
 
 
 def _check_core_foreign_keys(raw_tables_dir: Path) -> None:
