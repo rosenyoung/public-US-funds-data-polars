@@ -93,9 +93,21 @@ def _declared_pk_unique(
     unique_keys = df.select(pl.struct(primary_key).n_unique()).item()
     is_unique = unique_keys == df.height
     if not is_unique:
+        duplicate_summary = (
+            df.group_by(primary_key)
+            .len()
+            .filter(pl.col("len") > 1)
+            .select(
+                pl.len().alias("duplicate_groups"),
+                (pl.col("len") - 1).sum().alias("duplicate_rows"),
+            )
+            .row(0, named=True)
+        )
         print(
             f"WARN: {table_name} declared primary key {primary_key} is not unique: "
-            f"rows={df.height:,}, unique_keys={unique_keys:,}"
+            f"rows={df.height:,}, unique_keys={unique_keys:,}, "
+            f"duplicate_groups={duplicate_summary['duplicate_groups']:,}, "
+            f"duplicate_rows={duplicate_summary['duplicate_rows']:,}"
         )
     return is_unique
 

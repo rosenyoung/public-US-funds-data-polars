@@ -9,8 +9,9 @@ POLARS_OUT_DIR = Path(
     os.environ.get("NCEN_POLARS_OUT_DIR", REPO_ROOT / "output_ncen_polars")
 )
 RAW_TABLES_DIR = POLARS_OUT_DIR / "raw_tables"
+NORMALIZED_DIR = POLARS_OUT_DIR / "normalized"
 METADATA_DIR = POLARS_OUT_DIR / "metadata"
 BENCHMARK_DIR = REPO_ROOT / "benchmark"
 
-for d in (RAW_DIR, RAW_TABLES_DIR, METADATA_DIR, BENCHMARK_DIR):
+for d in (RAW_DIR, RAW_TABLES_DIR, NORMALIZED_DIR, METADATA_DIR, BENCHMARK_DIR):
     d.mkdir(parents=True, exist_ok=True)

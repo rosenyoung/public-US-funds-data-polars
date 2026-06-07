@@ -1,7 +1,7 @@
 from __future__ import annotations
 
-from ncen_pipeline import load_raw, validate
-from ncen_pipeline.paths import RAW_TABLES_DIR
+from ncen_pipeline import load_raw, normalize, validate
+from ncen_pipeline.paths import NORMALIZED_DIR, RAW_TABLES_DIR
 
 
 def run(quarters: list[str]) -> None:
@@ -18,3 +18,25 @@ def run(quarters: list[str]) -> None:
         baseline = validate.validate_quarter(quarter)
         baseline_path = validate.write_baseline(quarter, baseline)
         print(f"Wrote baseline: {baseline_path}", flush=True)
+
+        print(f"Building N-CEN normalized core tables for {quarter} ...", flush=True)
+        summary = normalize.run(quarter)
+        print(
+            f"Wrote normalized core tables for {quarter} to "
+            f"{NORMALIZED_DIR / quarter}",
+            flush=True,
+        )
+        for table_name, row_count in summary.row_counts.items():
+            print(f"{quarter} {table_name}: rows={row_count:,}", flush=True)
+        if summary.empirical_pk_violations:
+            print(
+                f"WARN: normalized empirical PK violations for {quarter}: "
+                f"{summary.empirical_pk_violations}",
+                flush=True,
+            )
+        if summary.fund_orphans:
+            print(
+                f"WARN: raw fund_id orphan counts for {quarter}: "
+                f"{summary.fund_orphans}",
+                flush=True,
+            )
