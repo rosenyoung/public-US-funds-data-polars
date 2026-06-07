@@ -10,6 +10,13 @@ Stata is no longer required to *build* masterfiles. It remains as one output for
 2. Loads, cleans, deduplicates (within-quarter NPORT-P/A supersession and cross-quarter newest-filing dedup), and assembles per-quarter masterfiles via `polars_pipeline/`.
 3. Writes Parquet masterfiles to `output_polars/`, with optional Stata-readable `.dta` exports.
 
+## N-CEN Pipeline
+
+This project also includes an SEC Form N-CEN pipeline for annual fund census
+data. See [docs/ncen.md](docs/ncen.md) for setup, CLI examples, outputs, and
+latest-flag semantics. The normalized table contract lives in
+[docs/ncen_tables.md](docs/ncen_tables.md).
+
 ## Installation
 
 ### 1. Install uv
