@@ -28,8 +28,14 @@ https://www.sec.gov/files/dera/data/form-n-cen-data-sets/2026q1_ncen.zip
 
 Verified via HEAD requests against SEC:
 
-- **Earliest available quarter: `2019q1`** (2018q1 returns 404; 2019q1 onward returns 200). One quarter earlier than N-PORT (`2019q4`).
-- Recent zips are **10–17 MB** — roughly 25× smaller than N-PORT zips (240–440 MB) because N-CEN is annual census-level data rather than per-holding portfolio data. Memory pressure is a non-issue; lazy scanning is still recommended for consistency, not for survival.
+- **Earliest available quarter: `2018q3`** (2018q1 and 2018q2 return 404; 2018q3 onward returns 200). **Five quarters earlier than N-PORT** (`2019q4`).
+- Size profile reflects N-CEN's phased compliance roll-out:
+  - `2018q3_ncen.zip` — **655 KB** (first quarter, very small)
+  - `2018q4_ncen.zip` — **4.3 MB**
+  - `2019q1_ncen.zip` — **11.0 MB**
+  - Recent quarters (`2024q4`, `2025q1`, `2026q1`) — **10–17 MB**
+- Roughly 25× smaller than N-PORT zips (240–440 MB) because N-CEN is annual census-level data rather than per-holding portfolio data. Memory pressure is a non-issue; lazy scanning is still recommended for consistency, not for survival.
+- **The 1.5× spread between the smallest valid zip (655 KB) and a "no real data" 404 page (~53 KB) is much narrower than for N-PORT.** Size-based "is this a real download" gates need to handle this — see the downloader section.
 
 ### Contents
 
@@ -129,9 +135,13 @@ Implement `A_download_ncen.sh` by adapting `A_download_nport.sh`:
 - Change ZIP name from `{quarter}_nport.zip` to `{quarter}_ncen.zip`.
 - Use the same `curl -fL --retry 3 --retry-delay 5 --retry-max-time 600` pattern and SEC contact headers (User-Agent + From). Do not drop the retry flags — they handle SEC CDN flakes.
 - **Carry forward the portable size-check** from `A_download_nport.sh`: `size=$(stat -c%s "$zip_path" 2>/dev/null || stat -f%z "$zip_path" 2>/dev/null)` with the curl exit code captured *before* the next command clobbers `$?`. Without this, the script breaks on Linux (which lacks `stat -f%z`).
-- Tune the minimum-size threshold: N-PORT used `<10000` bytes as the "failed download" floor. N-CEN zips are smaller but always >5 MB; `<1000000` (1 MB) is a more appropriate floor here.
+- **Minimum-size threshold: keep at `<100000` bytes (100 KB)**. The smallest valid N-CEN zip is `2018q3_ncen.zip` at **655 KB**, and SEC's 404 page is ~53 KB. A 100 KB floor catches the 404 page while leaving room for the smallest real zip. Do *not* use 1 MB — that would reject 2018q3.
+- **Validate by content, not just size.** After download:
+  - Run `unzip -t "$zip_path"` to test zip integrity (no `-q` so failures are visible).
+  - Check the required files `ncen_metadata.json` and `SUBMISSION.tsv` exist after extraction.
+  - If either check fails, treat the quarter as failed and clean up partial state.
 - Unzip into `raw_ncen/{quarter}/`.
-- Skip download when the extracted quarter directory is already non-empty.
+- **Successful-extract sentinel:** after a clean unzip, touch `raw_ncen/{quarter}/.extract_success`. Use the *presence of this file* (not "directory non-empty") as the skip-on-resume signal. This prevents a partially-extracted quarter from being treated as complete on the next run.
 - Keep failed or tiny downloads from leaving partial extracted data.
 
 Add `run_ncen_pipeline.py` as the Python orchestrator:
@@ -146,23 +156,24 @@ Add `run_ncen_pipeline.py` as the Python orchestrator:
 
 Implement `ncen_pipeline/load_raw.py` as the first required step.
 
+### Strict raw/normalized split
+
+The raw loader is **string-only** — no date parsing, no numeric casting, no boolean conversion. All typing happens later in `normalize.py`. This makes "raw" unambiguous: every cell is a string (or NA), exactly as SEC delivered it modulo the NA token mapping. Round-trip back to a TSV string should reproduce SEC's input.
+
 Responsibilities:
 
 1. Read `ncen_metadata.json`.
 2. Discover all `*.tsv` files in the extracted quarter directory.
 3. For every table, `pl.scan_csv(..., separator="\t", infer_schema_length=0, null_values=...)`.
 4. Normalize column names to lowercase for Parquet outputs, matching the current N-PORT pipeline convention.
-5. Parse known date fields from SEC `DD-MON-YYYY` format.
-6. Cast numeric and boolean fields using metadata-driven rules where safe.
-7. Write every table to `output_ncen_polars/raw_tables/{quarter}/{table_name_lower}.parquet`.
-8. Copy or store `ncen_metadata.json` into `output_ncen_polars/metadata/`.
+5. Write every table to `output_ncen_polars/raw_tables/{quarter}/{table_name_lower}.parquet` as **all-string columns**.
+6. Copy or store `ncen_metadata.json` into `output_ncen_polars/metadata/`.
 
-Start conservative on casting:
+Typing then happens in `normalize.py`:
 
-- Read all TSV columns as strings first.
-- Convert dates by column metadata or column name suffix/pattern.
-- Convert `Y`/`N` flags into booleans in normalized outputs, not necessarily in raw preserved tables.
-- Convert monetary/count fields to numeric in normalized outputs after table-specific checks.
+- Date columns parsed from SEC `DD-MON-YYYY` format.
+- `Y`/`N` flags converted to booleans.
+- Monetary/count fields cast to numeric with explicit null-on-failure handling and a logged rejection rate.
 
 This avoids losing source fidelity while still producing usable analysis tables.
 
@@ -194,6 +205,21 @@ All other tables should be optional but reported, because some quarters can have
 Use `ncen_pipeline/normalize.py` to build curated tables inspired by EdgarTools, while keeping broader coverage from the SEC TSVs.
 
 > **Note on field lists below.** Each subsection's "Suggested fields" bullets are *descriptive groupings* (e.g. "all fund type flags") rather than literal column lists. Use `ncen_metadata.json` from each quarter as the source of truth for actual column names — they vary slightly by year as SEC revises the schema.
+
+### Grain rule — accession-level vs fund-level
+
+N-CEN tables come in two flavors:
+
+- **Accession-level:** one row per filing (`ACCESSION_NUMBER` is the natural key). Examples: `REGISTRANT.tsv`, `PRINCIPAL_UNDERWRITER.tsv`, `PUBLIC_ACCOUNTANT.tsv`, director / CCO tables. These do **not** reference a `FUND_ID`.
+- **Fund-level:** one row per fund (often `FUND_ID` keyed, sometimes with sequence numbers for one-to-many sub-records). Examples: `FUND_REPORTED_INFO.tsv`, `ADVISER.tsv`, `TRANSFER_AGENT.tsv`, `CUSTODIAN.tsv`, `ETF.tsv`.
+
+**Rule:** every normalized output declares its grain explicitly. If a source table is at one grain and the output table is at another, the join must be one of:
+
+1. **Filter** — keep only rows compatible with the output grain (e.g. drop accession-level providers when building fund-level outputs).
+2. **Allow null FK** — include the row with `fund_id = NULL` and document that the column is not always populated.
+3. **Broadcast** — intentionally replicate the accession-level row across all funds in that accession, explicitly marked with a `_broadcast = true` flag column.
+
+**Do not silently mix grains.** The `ncen_service_providers.parquet` design must decide for each source: e.g. `PRINCIPAL_UNDERWRITER` is accession-level. If kept in a fund-level provider output, it must use rule 2 or 3 — never rule 4 ("just join and hope").
 
 ### `ncen_submission.parquet`
 
@@ -473,7 +499,12 @@ Recommended tests:
 - Boolean conversion handles `Y`, `N`, blank, and SEC null sentinels.
 - Date conversion handles `DD-MON-YYYY` and blank/null values.
 
-For integration validation, use one manageable recent quarter such as `2026q1`.
+For integration validation, **use two quarters with different schema vintages**:
+
+- An early small quarter (`2018q3`, 655 KB) — surfaces schema-evolution edge cases, missing tables, sparse populations.
+- A recent full quarter (`2026q1`, 16 MB) — exercises every table at modern coverage.
+
+Phase 1 row-count baseline files should cover both so phase 2/3 regression checks catch divergences in either vintage.
 
 ## Implementation Phases
 
@@ -484,42 +515,49 @@ For integration validation, use one manageable recent quarter such as `2026q1`.
 - After each phase passes its verify gate, merge back to `main` with `--no-ff` so the phase shows up as a topic-branch arc in `git log --graph` — same convention used for the N-PORT rewrite and hardening branches.
 - Don't commit straight to `main`.
 
-### Phase 1: Raw Preservation
+### Phase 1: Raw Preservation + Table Dictionary
 
 - Add N-CEN paths and env vars.
-- Add downloader and orchestrator.
+- Add downloader and orchestrator (with successful-extract sentinel and content-based validity check).
 - Parse metadata.
-- Load every TSV to raw Parquet.
+- Load every TSV to raw Parquet as **all-string columns** (no date or numeric typing — that happens in Phase 2).
 - Validate required tables, row counts, and declared primary keys.
-- **Capture a row-count baseline** for one reference quarter (e.g. `2026q1`) and write it as `benchmark/ncen_2026q1_baseline.json` keyed by `{table_name: row_count, declared_pk_unique: bool}`. Phase 2/3 reuse this to detect regressions.
+- **Write the output table dictionary up front.** As part of Phase 1, produce `docs/ncen_tables.md` (or equivalent) listing each *planned* normalized output: its source tables, declared grain (accession-level vs fund-level), key columns, and which grain-mixing rule applies (filter / null-FK / broadcast). This document is the contract Phase 2/3 implement against — writing it after the fact invites grain bugs.
+- **Capture row-count baselines** for both an early small quarter (`2018q3`) and a recent full quarter (`2026q1`), written as `benchmark/ncen_<quarter>_baseline.json` keyed by `{table_name: {row_count, declared_pk_unique}}`. Phase 2/3 reuse these to detect regressions in both schema vintages.
 
-Deliverable: `output_ncen_polars/raw_tables/{quarter}/*.parquet` + `benchmark/ncen_2026q1_baseline.json`.
+Deliverables:
+- `output_ncen_polars/raw_tables/{quarter}/*.parquet` (all-string)
+- `benchmark/ncen_2018q3_baseline.json`
+- `benchmark/ncen_2026q1_baseline.json`
+- `docs/ncen_tables.md`
 
-### Phase 2: Core Normalized Tables
+### Phase 2: Core Normalized Tables + Latest-Filing Semantics
 
 - Build `ncen_submission.parquet`.
 - Build `ncen_registrants.parquet`.
 - Build `ncen_funds.parquet`.
 - Add accession/fund key relationship checks.
+- Apply typing to dates, numerics, and booleans here (not in raw).
+- **Implement `latest_filing_flag` here, not in Phase 3.** All Phase 3 relationship tables should be able to inherit a single, consistent latest/obsolete-filing semantic — defining it after the relationship tables exist invites inconsistency. The flag goes on `ncen_submission` (and is joined into the others via `accession_number`) rather than being recomputed per table.
 
-Deliverable: clean filing, registrant, and fund-level tables.
+Deliverable: clean filing, registrant, and fund-level tables, all carrying `latest_filing_flag`.
 
 ### Phase 3: Relationship Tables
 
 - Build service provider, broker, director, ETF, credit, securities lending, and UIT outputs.
+- Each relationship table inherits `latest_filing_flag` via `accession_number` join — do not recompute.
+- Each output respects its declared grain rule from `docs/ncen_tables.md`.
 - Add row-count checks from source groups to normalized outputs.
-- Add latest-filing flags but do not drop raw rows.
 
 Deliverable: normalized relationship tables suitable for analysis.
 
 ### Phase 4: Documentation and CLI Polish
 
-- **Documentation target:** decide between extending the existing `README.md` with a new top-level "N-CEN Pipeline" section, vs. adding `docs/ncen.md` and linking from the README. The latter is recommended once total N-CEN docs exceed ~30 lines — keeps the README scannable. Pick one before writing.
-- Add an output table dictionary (table name → row grain → key columns) — either as a section in the doc target above, or as a standalone `docs/ncen_tables.md`.
+- **README integration:** decide between extending the existing `README.md` with a new top-level "N-CEN Pipeline" section, vs. adding `docs/ncen.md` and linking from the README. The latter is recommended once total N-CEN docs exceed ~30 lines — keeps the README scannable. The table dictionary from Phase 1 lives alongside this.
 - Add examples for one quarter and multiple quarters.
 - Add `--raw-only`, `--normalized-only`, and `--latest-only` options if needed.
 - Add `--timing` output analogous to the N-PORT pipeline.
-- **Add `--no-dta` and optional `.dta` exports** of normalized tables. Match N-PORT semantics: `.dta` is on by default for downstream Stata users; `--no-dta` is the parquet-only fast path for production builds. Use `pyreadstat.write_dta` via the same `write_dta_polars` helper pattern as N-PORT.
+- **`.dta` exports — opt-in initially.** Add a `--dta` flag (default OFF, not ON). Stata has hard limits on variable name length (32 chars) and string lengths that may bite some N-CEN normalized tables; opting in surfaces those issues as deliberate failures rather than silent truncations. Once each normalized output is verified clean through `pyreadstat.write_dta`, the default can flip to ON in a follow-up. This is the opposite of N-PORT's `--no-dta` (where `.dta` is on by default because we already verified parity through it).
 
 ## Risks and Open Questions
 
