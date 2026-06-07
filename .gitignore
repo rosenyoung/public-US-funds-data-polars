@@ -10,6 +10,8 @@ __pycache__/
 raw/
 output/
 /output_polars/
+/raw_ncen/
+/output_ncen_polars/
 
 # Stata
 *.log
