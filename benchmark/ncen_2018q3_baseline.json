@@ -1,0 +1,170 @@
+{
+  "admin": {
+    "declared_pk_unique": null,
+    "row_count": 1122
+  },
+  "adviser": {
+    "declared_pk_unique": null,
+    "row_count": 1262
+  },
+  "authorized_participant": {
+    "declared_pk_unique": null,
+    "row_count": 4023
+  },
+  "broker": {
+    "declared_pk_unique": null,
+    "row_count": 4982
+  },
+  "broker_dealer": {
+    "declared_pk_unique": null,
+    "row_count": 1326
+  },
+  "cco_employer": {
+    "declared_pk_unique": null,
+    "row_count": 167
+  },
+  "chief_compliance_officer": {
+    "declared_pk_unique": true,
+    "row_count": 158
+  },
+  "collateral_manager": {
+    "declared_pk_unique": null,
+    "row_count": 360
+  },
+  "credit_user": {
+    "declared_pk_unique": null,
+    "row_count": 14488
+  },
+  "custodian": {
+    "declared_pk_unique": null,
+    "row_count": 5642
+  },
+  "director": {
+    "declared_pk_unique": true,
+    "row_count": 1145
+  },
+  "director_file_number": {
+    "declared_pk_unique": null,
+    "row_count": 1145
+  },
+  "etf": {
+    "declared_pk_unique": true,
+    "row_count": 225
+  },
+  "feeder_funds": {
+    "declared_pk_unique": null,
+    "row_count": 3
+  },
+  "foreign_investment": {
+    "declared_pk_unique": null,
+    "row_count": 31
+  },
+  "fund_reported_info": {
+    "declared_pk_unique": true,
+    "row_count": 849
+  },
+  "inter_fund_borrowing_detail": {
+    "declared_pk_unique": null,
+    "row_count": 32
+  },
+  "inter_fund_lending_detail": {
+    "declared_pk_unique": null,
+    "row_count": 23
+  },
+  "line_of_credit_detail": {
+    "declared_pk_unique": true,
+    "row_count": 245
+  },
+  "line_of_credit_institution": {
+    "declared_pk_unique": null,
+    "row_count": 422
+  },
+  "location_books_record": {
+    "declared_pk_unique": null,
+    "row_count": 519
+  },
+  "master_funds": {
+    "declared_pk_unique": null,
+    "row_count": 6
+  },
+  "pricing_service": {
+    "declared_pk_unique": null,
+    "row_count": 2446
+  },
+  "principal_transaction": {
+    "declared_pk_unique": null,
+    "row_count": 3872
+  },
+  "principal_underwriter": {
+    "declared_pk_unique": null,
+    "row_count": 146
+  },
+  "public_accountant": {
+    "declared_pk_unique": null,
+    "row_count": 161
+  },
+  "registrant": {
+    "declared_pk_unique": true,
+    "row_count": 157
+  },
+  "registrant_reporting_series": {
+    "declared_pk_unique": null,
+    "row_count": 142
+  },
+  "registrant_website": {
+    "declared_pk_unique": null,
+    "row_count": 168
+  },
+  "release_number": {
+    "declared_pk_unique": null,
+    "row_count": 172
+  },
+  "sec_lending_idemnity_provider": {
+    "declared_pk_unique": null,
+    "row_count": 315
+  },
+  "security_exchange": {
+    "declared_pk_unique": null,
+    "row_count": 225
+  },
+  "security_lending": {
+    "declared_pk_unique": true,
+    "row_count": 469
+  },
+  "security_related_item": {
+    "declared_pk_unique": true,
+    "row_count": 29
+  },
+  "shareholder_servicing_agent": {
+    "declared_pk_unique": null,
+    "row_count": 3018
+  },
+  "shares_outstanding": {
+    "declared_pk_unique": null,
+    "row_count": 2498
+  },
+  "submission": {
+    "declared_pk_unique": true,
+    "row_count": 157
+  },
+  "terminated_organization": {
+    "declared_pk_unique": null,
+    "row_count": 40
+  },
+  "transfer_agent": {
+    "declared_pk_unique": null,
+    "row_count": 851
+  },
+  "uit": {
+    "declared_pk_unique": true,
+    "row_count": 157
+  },
+  "valuation_method_change": {
+    "declared_pk_unique": true,
+    "row_count": 1
+  },
+  "valuation_method_change_series": {
+    "declared_pk_unique": null,
+    "row_count": 5
+  }
+}
