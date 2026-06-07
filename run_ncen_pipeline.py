@@ -4,6 +4,7 @@ import re
 import shutil
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 from ncen_pipeline import run as ncen_run
@@ -72,26 +73,71 @@ def main() -> int:
     parser.add_argument("--quarter", action="append", required=True, dest="quarters")
     parser.add_argument("--email", default=os.environ.get("NCEN_SEC_EMAIL"))
     parser.add_argument("--skip-download", action="store_true")
+    parser.add_argument("--raw-only", action="store_true")
+    parser.add_argument("--normalized-only", action="store_true")
+    parser.add_argument("--latest-only", action="store_true")
+    parser.add_argument("--no-verify", action="store_true")
+    parser.add_argument("--timing", action="store_true")
+    parser.add_argument("--dta", action="store_true")
     args = parser.parse_args()
 
-    if not args.skip_download and not args.email:
+    stage_flags = [args.raw_only, args.normalized_only, args.latest_only]
+    if sum(bool(flag) for flag in stage_flags) > 1:
+        print(
+            "ERROR: use at most one of --raw-only, --normalized-only, --latest-only.",
+            file=sys.stderr,
+        )
+        return 2
+
+    if args.dta and (args.raw_only or args.latest_only):
+        print("ERROR: --dta requires normalized outputs.", file=sys.stderr)
+        return 2
+
+    run_raw = not args.normalized_only and not args.latest_only
+    run_normalized = not args.raw_only and not args.latest_only
+    run_latest = args.latest_only
+    should_download = run_raw and not args.skip_download
+
+    if should_download and not args.email:
         print("ERROR: provide --email or set NCEN_SEC_EMAIL.", file=sys.stderr)
         return 2
 
+    timings: list[tuple[str, str, float]] = []
     try:
         for quarter in args.quarters:
             _validate_quarter(quarter)
         _validate_quarter_order(args.quarters)
-        if not args.skip_download:
+        if should_download:
             for quarter in args.quarters:
+                started = time.perf_counter()
                 _download_quarter(quarter, args.email)
-        ncen_run.run(quarters=args.quarters)
+                timings.append(("download", quarter, time.perf_counter() - started))
+        timings.extend(
+            ncen_run.run(
+                quarters=args.quarters,
+                raw=run_raw,
+                normalized=run_normalized,
+                latest_only=run_latest,
+                verify=not args.no_verify,
+                write_dta=args.dta,
+                timing=False,
+            )
+        )
     except Exception as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
         return 1
 
-    print(f"Built N-CEN raw tables for: {', '.join(args.quarters)}")
+    if args.timing:
+        _print_timings(timings)
+    print(f"Built N-CEN outputs for: {', '.join(args.quarters)}")
     return 0
+
+
+def _print_timings(timings: list[tuple[str, str, float]]) -> None:
+    print("=== N-CEN TIMING ===")
+    for name, quarter, elapsed in timings:
+        print(f"{name:<14} {quarter}: {elapsed:.1f}s")
+    print(f"TOTAL: {sum(elapsed for _, _, elapsed in timings):.1f}s")
 
 
 if __name__ == "__main__":

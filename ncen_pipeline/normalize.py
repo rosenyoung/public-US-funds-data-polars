@@ -6,8 +6,8 @@ from typing import Any
 
 import polars as pl
 
-from ncen_pipeline._utils import c, ensure_dir
-from ncen_pipeline.paths import NORMALIZED_DIR, RAW_TABLES_DIR
+from ncen_pipeline._utils import c, ensure_dir, write_dta_polars
+from ncen_pipeline.paths import DTA_DIR, LATEST_DIR, NORMALIZED_DIR, RAW_TABLES_DIR
 
 
 ACCESSION_GRAIN = ["cik", "file_num", "report_ending_period"]
@@ -156,6 +156,8 @@ RELATIONSHIP_TABLES = [
     "ncen_uit",
 ]
 
+NORMALIZED_TABLES = list(OUTPUT_KEYS)
+
 
 @dataclass(frozen=True)
 class Phase2VerifySummary:
@@ -212,6 +214,45 @@ def run(quarter: str) -> Phase2VerifySummary:
         df.write_parquet(output_dir / f"{table_name}.parquet")
 
     return verify_phase2_outputs(quarter)
+
+
+def write_latest_only_outputs(quarter: str) -> dict[str, int]:
+    input_dir = NORMALIZED_DIR / quarter
+    output_dir = ensure_dir(LATEST_DIR / quarter)
+    row_counts: dict[str, int] = {}
+    for table_name in NORMALIZED_TABLES:
+        path = input_dir / f"{table_name}.parquet"
+        if not path.exists():
+            raise FileNotFoundError(f"Missing normalized table for latest-only: {path}")
+        df = pl.read_parquet(path)
+        flag = _latest_flag_for_df(df)
+        latest = df.filter(c(flag).fill_null(False)) if flag else df
+        latest.write_parquet(output_dir / f"{table_name}.parquet")
+        row_counts[table_name] = latest.height
+    return row_counts
+
+
+def write_normalized_dta_outputs(quarter: str) -> dict[str, Path]:
+    input_dir = NORMALIZED_DIR / quarter
+    output_dir = ensure_dir(DTA_DIR / quarter)
+    written: dict[str, Path] = {}
+    for table_name in NORMALIZED_TABLES:
+        path = input_dir / f"{table_name}.parquet"
+        if not path.exists():
+            raise FileNotFoundError(f"Missing normalized table for .dta export: {path}")
+        df = pl.read_parquet(path)
+        dta_path = output_dir / f"{table_name}.dta"
+        write_dta_polars(df, dta_path)
+        written[table_name] = dta_path
+    return written
+
+
+def _latest_flag_for_df(df: pl.DataFrame) -> str | None:
+    if "latest_filing_flag_accession" in df.columns:
+        return "latest_filing_flag_accession"
+    if "latest_filing_flag_fund" in df.columns:
+        return "latest_filing_flag_fund"
+    return None
 
 
 def build_submission(quarter: str) -> pl.DataFrame:
