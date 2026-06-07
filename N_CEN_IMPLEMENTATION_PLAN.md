@@ -192,6 +192,17 @@ Add `ncen_pipeline/validate.py` with reusable checks:
 - Row counts before and after joins are reported.
 - Validation warnings do not abort unless they indicate structural corruption, missing core tables, or declared-key duplication.
 
+### Empirical PK verification — do not trust SEC declared keys blindly
+
+Phase 1 has confirmed that SEC's `tableSchema.PrimaryKey` declarations do not always hold in the actual data. Concretely, in `2026q1` the `security_related_item` table declares PK `[FUND_ID, SECURITY_RELATED_ITEM_SEQNUM]` but 11 of 655 rows (1.7%) violate uniqueness across 6 PK groups — a confirmed upstream SEC data-quality issue.
+
+The validator must therefore:
+
+1. **Verify every declared PK empirically.** For each table whose metadata declares a PK, compute `n_unique(pk_struct)` and compare to row count.
+2. **Record the result in the baseline JSON.** Encode declared-PK uniqueness as a tri-state per table: `true` (unique as declared), `false` (declared but violated), or `null` (no declared PK). This is what `benchmark/ncen_2018q3_baseline.json` and `benchmark/ncen_2026q1_baseline.json` already use — preserve that shape.
+3. **Emit a WARN-level log when the declared PK is violated.** Include the table name, duplicate-group count, and total duplicate-row count. Do not abort — the data is still usable, just not on that key.
+4. **Never silently downgrade a violated declared PK to a different empirical key.** If the declared PK is broken, downstream code must compose a different key explicitly with a documented justification.
+
 Core tables should be mandatory:
 
 - `SUBMISSION.tsv`
@@ -456,6 +467,14 @@ The two flags **do not collapse to one**. A given accession can win at the acces
 1. Preserve all submissions in raw and normalized outputs.
 2. Compute both latest flags as columns on the relevant normalized tables.
 3. Produce optional `latest_only` views/outputs later if analysis needs them — but never drop raw rows from the preserved dataset.
+
+### Within-grain orphan policy
+
+Phase 1 surfaced a related but distinct case: a `fund_id` may appear in a dependent table (`etf`, `authorized_participant`, `security_exchange`) but be **absent from `fund_reported_info`**. Concretely, in `2026q1` three fund_ids (`0001410368-26-023904_1`, `0001410368-26-023903_1`, `0000940400-26-009908_1`) appear in all three ETF-related tables but not in `fund_reported_info` (0.15% of ETF rows). These are upstream filing inconsistencies — the ETF section was completed but the fund-level record was omitted.
+
+**Single rule for all such cases:** keep the orphan rows in normalized outputs, mark them with a `_fund_orphan = true` diagnostic column, and log the orphan count per table per quarter. Do not silently drop them via inner join, and do not invent fund-context data to fill the gap.
+
+This rule extends to any future cross-table FK reference where the parent record is missing on the SEC side. Phase 2 implementations of `ncen_etfs`, `ncen_authorized_participants`, `ncen_security_exchanges`, and any other table joining into `ncen_funds` must apply it.
 
 ## Polars Implementation Notes
 
