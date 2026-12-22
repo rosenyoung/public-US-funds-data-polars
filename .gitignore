@@ -22,3 +22,17 @@ output/
 .idea/
 .DS_Store
 Thumbs.db
+
+# Local files excluded from Git
+*.py[cod]
+.pytest_cache/
+.ipynb_checkpoints/
+.env
+.env.*
+!.env.example
+*.tmp
+*.bak
+*.bak-*
+~$*
+/compare/*.csv
+/compare/*.parquet
